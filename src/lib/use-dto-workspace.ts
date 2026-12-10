@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { PublicDtoUser, TicketSummary } from "@/types/domain";
+import type { PublicDtoUser, TicketDetail, TicketSummary } from "@/types/domain";
 
 export interface WorkspaceState {
   loading: boolean;
@@ -19,9 +19,19 @@ interface CachedWorkspace {
 }
 
 let cachedWorkspace: CachedWorkspace | null = null;
+const cachedTicketDetails = new Map<string, TicketDetail>();
+
+export function getCachedTicketDetail(ticketId: string): TicketDetail | null {
+  return cachedTicketDetails.get(ticketId) ?? null;
+}
+
+export function setCachedTicketDetail(ticketId: string, detail: TicketDetail): void {
+  cachedTicketDetails.set(ticketId, detail);
+}
 
 export function clearDtoWorkspaceCache() {
   cachedWorkspace = null;
+  cachedTicketDetails.clear();
 }
 
 export function useDtoWorkspace(): WorkspaceState {

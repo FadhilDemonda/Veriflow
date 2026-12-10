@@ -24,7 +24,11 @@ import {
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
-import { useDtoWorkspace } from "@/lib/use-dto-workspace";
+import {
+  getCachedTicketDetail,
+  setCachedTicketDetail,
+  useDtoWorkspace,
+} from "@/lib/use-dto-workspace";
 import { copyToClipboard } from "@/lib/clipboard";
 import { getDefaultUatCriteriaForFormType, getFormPayloadLabel } from "@/lib/form-templates";
 import {
@@ -40,9 +44,11 @@ export default function DtoTicketDetailPage() {
   const ticketId = params.id;
   const { user, users: workspaceUsers, tickets, reload: reloadWorkspace } = useDtoWorkspace();
 
-  const [detail, setDetail] = useState<TicketDetail | null>(null);
+  const [detail, setDetail] = useState<TicketDetail | null>(() =>
+    getCachedTicketDetail(ticketId)
+  );
   const [users, setUsers] = useState<PublicDtoUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedTicketDetail(ticketId));
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskError, setNewTaskError] = useState("");
   const newTaskInputRef = useRef<HTMLInputElement>(null);
@@ -67,18 +73,28 @@ export default function DtoTicketDetailPage() {
   const [copiedUat, setCopiedUat] = useState(false);
 
   const loadDetail = useCallback(async () => {
+    const cached = getCachedTicketDetail(ticketId);
+    if (cached) {
+      setDetail(cached);
+      setLoading(false);
+    } else {
+      setDetail(null);
+      setLoading(true);
+    }
     try {
       const res = await fetch(`/api/dto/tickets/${encodeURIComponent(ticketId)}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
       const json = await res.json();
-      setDetail({
+      const nextDetail: TicketDetail = {
         ticket: json.ticket,
         workTasks: json.workTasks ?? [],
         uatItems: json.uatItems ?? [],
         logs: json.logs ?? [],
-      });
+      };
+      setCachedTicketDetail(ticketId, nextDetail);
+      setDetail(nextDetail);
       setUsers(json.users ?? []);
       setUatOutputUrl(json.ticket.deliverable_url ?? "");
       setUatQueryUrl(json.ticket.query_doc_url ?? "");
@@ -149,11 +165,22 @@ export default function DtoTicketDetailPage() {
     setTimeout(() => setToast(""), 2800);
   }
 
-  if (loading || !user || !detail) {
+  if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">
-        Memuat detail tiket...
+        Memuat Ruang DTO...
       </div>
+    );
+  }
+
+  if (loading || !detail) {
+    return (
+      <DtoShell user={user} tickets={tickets} breadcrumb={ticketId}>
+        <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-muted)]">
+          <div className="w-6 h-6 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent-bright)] animate-spin" />
+          <span>Memuat detail tiket {ticketId}...</span>
+        </div>
+      </DtoShell>
     );
   }
 
