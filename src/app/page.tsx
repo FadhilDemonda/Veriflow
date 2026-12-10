@@ -22,12 +22,21 @@ import {
 } from "@/lib/form-templates";
 import type { MasterFormTypeOption } from "@/lib/master-data";
 
+const REQUESTER_STORAGE_KEY = "veriflow_requester_identity_v1";
+
 interface Receipt {
   ticket_id: string;
   uat_token: string;
   magic_link: string;
   title: string;
   requester_name: string;
+}
+
+interface SavedRequesterIdentity {
+  requester_name?: string;
+  requester_role?: string;
+  unit?: string;
+  requester_wa?: string;
 }
 
 export default function PublicRequestFormPage() {
@@ -124,16 +133,34 @@ export default function PublicRequestFormPage() {
   }
 
   useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(REQUESTER_STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as SavedRequesterIdentity;
+        if (typeof saved.requester_name === "string") setRequesterName(saved.requester_name);
+        if (typeof saved.requester_role === "string") setRequesterRole(saved.requester_role);
+        if (typeof saved.unit === "string") setUnit(saved.unit);
+        if (typeof saved.requester_wa === "string") setRequesterWa(saved.requester_wa);
+      }
+    } catch {
+      // Ignore storage read errors (e.g., private mode / invalid JSON)
+    }
+
     fetch("/api/public/form-config", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.units?.length) setUnitOptions(data.units);
+        if (data?.units?.length) {
+          setUnitOptions(data.units);
+          setUnit((prev) => (prev && !data.units.includes(prev) ? "" : prev));
+        }
         if (data?.formTypes?.length) setFormTypes(data.formTypes);
         if (data?.fieldOptions) {
+          const roles: string[] | undefined = data.fieldOptions.requester_role;
+          if (roles?.length) {
+            setRequesterRole((prev) => (prev && !roles.includes(prev) ? "" : prev));
+          }
           setFieldOptions((prev) => ({
-            requester_role: data.fieldOptions.requester_role?.length
-              ? data.fieldOptions.requester_role
-              : prev.requester_role,
+            requester_role: roles?.length ? roles : prev.requester_role,
             priority: data.fieldOptions.priority?.length ? data.fieldOptions.priority : prev.priority,
             form_fields: data.fieldOptions.form_fields?.length
               ? data.fieldOptions.form_fields
@@ -152,6 +179,54 @@ export default function PublicRequestFormPage() {
       })
       .catch(() => {});
   }, []);
+
+  function resetRequestDetails() {
+    setTitle("");
+    setGoal("");
+    setEndUser("");
+    setPriority("Sedang");
+    setPriorityReason("");
+    setNeededDate("");
+    setAttachmentUrl("");
+    setAttachmentName("");
+    setDashboardRows([{ scope: "", insight: "" }]);
+    setDashboardPeriod("");
+    setDashboardAccess("");
+    setFormFields([{ name: "", type: "Teks", options: "", required: "Ya", validation: "" }]);
+    setApprovalFlow("");
+    setFormOutputs(["Rekap spreadsheet"]);
+    setDataPurpose("Internal unit");
+    setDataPurposeOther("");
+    setDataDateStart("");
+    setDataDateEnd("");
+    setDataColumns([{ name: "", note: "" }]);
+    setDataFilterCriteria("");
+    setDataFormat("Excel");
+    setDetailNotes("");
+    setAgreed(false);
+    setError("");
+    setFieldErrors({});
+  }
+
+  function resetRequesterIdentity() {
+    setRequesterName("");
+    setRequesterRole("");
+    setUnit("");
+    setRequesterWa("");
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.requester_name;
+      delete next.requester_role;
+      delete next.unit;
+      delete next.requester_wa;
+      return next;
+    });
+    try {
+      window.localStorage.removeItem(REQUESTER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -322,6 +397,19 @@ export default function PublicRequestFormPage() {
         setError(data.error || "Gagal mengirim request.");
         return;
       }
+      try {
+        window.localStorage.setItem(
+          REQUESTER_STORAGE_KEY,
+          JSON.stringify({
+            requester_name: requesterName.trim(),
+            requester_role: requesterRole.trim(),
+            unit: unit.trim(),
+            requester_wa: requesterWa.trim(),
+          })
+        );
+      } catch {
+        // Ignore storage write errors
+      }
       setReceipt(data as Receipt);
     } catch {
       setError("Koneksi bermasalah. Silakan coba lagi.");
@@ -421,7 +509,10 @@ export default function PublicRequestFormPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setReceipt(null)}
+                onClick={() => {
+                  resetRequestDetails();
+                  setReceipt(null);
+                }}
                 className="px-4 py-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-sm font-medium text-[var(--text-main)] hover:border-[var(--accent)] transition"
               >
                 + Ajukan Request Lain
@@ -485,8 +576,17 @@ export default function PublicRequestFormPage() {
 
               {/* 1. Identitas */}
               <fieldset className="space-y-4">
-                <legend className="text-sm font-bold text-[var(--text-main)] border-b border-[var(--border-subtle)] pb-2 w-full">
-                  1. Identitas Pemohon
+                <legend className="text-sm font-bold text-[var(--text-main)] border-b border-[var(--border-subtle)] pb-2 w-full flex items-center justify-between gap-2">
+                  <span>1. Identitas Pemohon</span>
+                  {(requesterName || requesterRole || unit || requesterWa) && (
+                    <button
+                      type="button"
+                      onClick={resetRequesterIdentity}
+                      className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-danger)] transition-colors"
+                    >
+                      Reset Identitas
+                    </button>
+                  )}
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
