@@ -88,6 +88,37 @@ export const SHEET_HEADERS = {
     "created_at",
     "updated_at",
   ],
+  Unit: ["unit"],
+  MASTER_USER: [
+    "nik",
+    "name",
+    "full_name",
+    "focus",
+    "role",
+    "is_active",
+    "created_at",
+  ],
+  MASTER_FORM: [
+    "form_type",
+    "work_type",
+    "subtitle",
+    "field_key",
+    "field_label",
+    "input_type",
+    "options",
+  ],
+  MASTER_REMINDER: [
+    "form_type",
+    "order_no",
+    "reminder_title",
+    "is_active",
+  ],
+  MASTER_UAT_TEMPLATE: [
+    "form_type",
+    "order_no",
+    "criterion",
+    "default_status",
+  ],
 } as const;
 
 export type SheetTabName = keyof typeof SHEET_HEADERS;
@@ -170,7 +201,7 @@ export async function readTabRows(tab: SheetTabName): Promise<{
   const res = await withRetry(() =>
     sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: `${tab}!A:Z`,
+      range: `${tab}!A:AZ`,
     })
   );
 
@@ -195,6 +226,17 @@ export async function readTabRows(tab: SheetTabName): Promise<{
   });
 
   return { headers, rows };
+}
+
+export async function readTabRowsOptional(tab: SheetTabName): Promise<{
+  headers: string[];
+  rows: SheetRowRecord[];
+}> {
+  try {
+    return await readTabRows(tab);
+  } catch {
+    return { headers: [], rows: [] };
+  }
 }
 
 export async function appendTabRow(
@@ -304,7 +346,7 @@ export async function ensureSpreadsheetSchema(): Promise<void> {
     const res = await withRetry(() =>
       sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: `${tab}!A1:Z1`,
+        range: `${tab}!A1:AZ1`,
       })
     );
     const firstRow = res.data.values?.[0] ?? [];

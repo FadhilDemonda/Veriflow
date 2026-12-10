@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { getDefaultWorkTasksForFormType } from "../form-templates";
+import bcrypt from "bcryptjs";
+import { getMasterWorkTasksByFormType } from "../master-data";
 import type {
   DtoUser,
   PublicDtoUser,
@@ -11,12 +12,14 @@ import type {
   TicketSummary,
   UatItem,
   UatItemStatus,
+  UserRole,
   WorkTask,
 } from "@/types/domain";
 import {
   appendTabRow,
   deleteTabRow,
   readTabRows,
+  readTabRowsOptional,
   updateTabRow,
 } from "./sheets-client";
 import {
@@ -38,16 +41,21 @@ function toNum(v: string, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function normalizeRole(role: string): UserRole {
+  const upper = role.trim().toUpperCase();
+  if (upper === "ADMIN" || upper === "KOORDINATOR" || upper === "MANAJER") {
+    return upper;
+  }
+  return "EXECUTOR";
+}
+
 function mapUser(r: Record<string, string>): DtoUser {
   return {
     nik: r.nik ?? "",
     name: r.name ?? "",
     full_name: r.full_name ?? "",
     focus: r.focus ?? "",
-    role:
-      r.role === "ADMIN" || r.role === "KOORDINATOR" || r.role === "MANAJER"
-        ? r.role
-        : "EXECUTOR",
+    role: normalizeRole(r.role ?? ""),
     password_hash: r.password_hash ?? "",
     is_active: toBool(r.is_active || "true"),
     created_at: r.created_at ?? "",
@@ -57,6 +65,64 @@ function mapUser(r: Record<string, string>): DtoUser {
 function stripPassword(u: DtoUser): PublicDtoUser {
   const { password_hash: _pw, ...rest } = u;
   return rest;
+}
+
+async function syncMasterUserUpsert(user: PublicDtoUser): Promise<void> {
+  try {
+    const { headers, rows } = await readTabRowsOptional("MASTER_USER");
+    if (headers.length === 0) return;
+    const rec: Record<string, string> = {
+      nik: user.nik,
+      name: user.name,
+      full_name: user.full_name,
+      focus: user.focus,
+      role: user.role,
+      is_active: String(user.is_active),
+      created_at: user.created_at,
+    };
+    const existing = rows.find((r) => (r.data.nik ?? "").trim() === user.nik.trim());
+    if (existing) {
+      await updateTabRow("MASTER_USER", existing.rowNumber, headers, rec);
+    } else {
+      await appendTabRow("MASTER_USER", rec);
+    }
+  } catch {
+    /* MASTER_USER sync is best-effort */
+  }
+}
+
+async function syncMasterUserDelete(nik: string): Promise<void> {
+  try {
+    const { rows } = await readTabRowsOptional("MASTER_USER");
+    const row = rows.find((r) => (r.data.nik ?? "").trim() === nik.trim());
+    if (row) {
+      await deleteTabRow("MASTER_USER", row.rowNumber);
+    }
+  } catch {
+    /* MASTER_USER sync is best-effort */
+  }
+}
+
+async function mergeMasterUsers(existingUsers: PublicDtoUser[]): Promise<PublicDtoUser[]> {
+  const { rows } = await readTabRowsOptional("MASTER_USER");
+  if (rows.length === 0) return existingUsers;
+  const knownNiks = new Set(existingUsers.map((u) => u.nik.trim()));
+  const merged = [...existingUsers];
+  for (const r of rows) {
+    const nik = (r.data.nik ?? "").trim();
+    if (!nik || knownNiks.has(nik)) continue;
+    knownNiks.add(nik);
+    merged.push({
+      nik,
+      name: (r.data.name ?? "").trim().toUpperCase(),
+      full_name: (r.data.full_name ?? "").trim(),
+      focus: (r.data.focus ?? "").trim(),
+      role: normalizeRole(r.data.role ?? ""),
+      is_active: toBool(r.data.is_active || "true"),
+      created_at: (r.data.created_at ?? "").trim(),
+    });
+  }
+  return merged;
 }
 
 function mapTicket(r: Record<string, string>): Ticket {
@@ -218,18 +284,38 @@ function mapLog(r: Record<string, string>): TicketLog {
 export class GoogleSheetsRepository implements DataRepository {
   async listUsers(): Promise<PublicDtoUser[]> {
     const { rows } = await readTabRows("users");
-    return rows
-      .map((r) => mapUser(r.data))
-      .filter((u) => u.is_active)
-      .map(stripPassword);
+    const base = rows.map((r) => stripPassword(mapUser(r.data)));
+    const merged = await mergeMasterUsers(base);
+    return merged.filter((u) => u.is_active);
   }
 
   async findUserByNik(nik: string): Promise<DtoUser | null> {
+    const targetNik = nik.trim();
     const { rows } = await readTabRows("users");
     const match = rows
       .map((r) => mapUser(r.data))
-      .find((u) => u.nik === nik.trim() && u.is_active);
-    return match ?? null;
+      .find((u) => u.nik.trim() === targetNik && u.is_active);
+    if (match) return match;
+
+    const { rows: masterRows } = await readTabRowsOptional("MASTER_USER");
+    const masterRow = masterRows.find(
+      (r) => (r.data.nik ?? "").trim() === targetNik && toBool(r.data.is_active || "true")
+    );
+    if (!masterRow) return null;
+
+    const password_hash = await bcrypt.hash("dto123", 10);
+    const provisioned: DtoUser = {
+      nik: targetNik,
+      name: (masterRow.data.name ?? "").trim().toUpperCase(),
+      full_name: (masterRow.data.full_name ?? "").trim(),
+      focus: (masterRow.data.focus ?? "").trim(),
+      role: normalizeRole(masterRow.data.role ?? ""),
+      password_hash,
+      is_active: true,
+      created_at: (masterRow.data.created_at ?? "").trim() || new Date().toISOString(),
+    };
+    await this.createUser(provisioned);
+    return provisioned;
   }
 
   async createUser(user: DtoUser): Promise<PublicDtoUser> {
@@ -250,12 +336,15 @@ export class GoogleSheetsRepository implements DataRepository {
     } else {
       await appendTabRow("users", rec);
     }
-    return stripPassword(user);
+    const pub = stripPassword(user);
+    await syncMasterUserUpsert(pub);
+    return pub;
   }
 
   async listAllUsers(): Promise<PublicDtoUser[]> {
     const { rows } = await readTabRows("users");
-    return rows.map((r) => stripPassword(mapUser(r.data)));
+    const base = rows.map((r) => stripPassword(mapUser(r.data)));
+    return mergeMasterUsers(base);
   }
 
   async updateUser(nik: string, patch: UpdateUserInput): Promise<PublicDtoUser | null> {
@@ -280,7 +369,9 @@ export class GoogleSheetsRepository implements DataRepository {
       is_active: String(next.is_active),
       created_at: next.created_at,
     });
-    return stripPassword(next);
+    const pub = stripPassword(next);
+    await syncMasterUserUpsert(pub);
+    return pub;
   }
 
   async deleteUser(nik: string): Promise<boolean> {
@@ -288,6 +379,7 @@ export class GoogleSheetsRepository implements DataRepository {
     const row = rows.find((r) => r.data.nik === nik);
     if (!row) return false;
     await deleteTabRow("users", row.rowNumber);
+    await syncMasterUserDelete(nik);
     return true;
   }
 
@@ -390,7 +482,7 @@ export class GoogleSheetsRepository implements DataRepository {
     };
 
     await appendTabRow("tickets", ticketToRecord(ticket));
-    const defaultTasks = getDefaultWorkTasksForFormType(ticket.form_type);
+    const defaultTasks = await getMasterWorkTasksByFormType(ticket.form_type);
     for (const taskTitle of defaultTasks) {
       await appendTabRow("work_tasks", {
         task_id: `WT-${crypto.randomBytes(4).toString("hex")}`,

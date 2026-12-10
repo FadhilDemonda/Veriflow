@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getRepo } from "@/lib/repo";
 import { buildUatLink } from "@/lib/workflow";
+import { getMasterFormConfig } from "@/lib/master-data";
 import {
   getWorkTypeForFormType,
   summarizeFormPayload,
@@ -58,8 +59,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const workType =
-      parsed.data.work_type ?? getWorkTypeForFormType(parsed.data.form_type);
+    let workType = parsed.data.work_type;
+    if (!workType) {
+      const config = await getMasterFormConfig();
+      const matched = config.formTypes.find((ft) => ft.value === parsed.data.form_type);
+      workType = matched?.workType ?? getWorkTypeForFormType(parsed.data.form_type);
+    }
     const description =
       parsed.data.description && parsed.data.description.length >= 3
         ? parsed.data.description

@@ -53,6 +53,7 @@ export default function DtoTicketDetailPage() {
   const [newTaskError, setNewTaskError] = useState("");
   const newTaskInputRef = useRef<HTMLInputElement>(null);
   const [uatCriteria, setUatCriteria] = useState<string[]>([]);
+  const [masterUatTemplate, setMasterUatTemplate] = useState<string[]>([]);
   const [newUatCriterion, setNewUatCriterion] = useState("");
   const [showUatMoreMenu, setShowUatMoreMenu] = useState(false);
   const uatMoreMenuRef = useRef<HTMLDivElement>(null);
@@ -96,6 +97,10 @@ export default function DtoTicketDetailPage() {
       setCachedTicketDetail(ticketId, nextDetail);
       setDetail(nextDetail);
       setUsers(json.users ?? []);
+      const loadedMasterUat: string[] = Array.isArray(json.uatTemplateCriteria)
+        ? json.uatTemplateCriteria
+        : [];
+      setMasterUatTemplate(loadedMasterUat);
       setUatOutputUrl(json.ticket.deliverable_url ?? "");
       setUatQueryUrl(json.ticket.query_doc_url ?? "");
       const loadedUatItems: TicketDetail["uatItems"] = json.uatItems ?? [];
@@ -105,7 +110,10 @@ export default function DtoTicketDetailPage() {
         .sort((a, b) => a.order_no - b.order_no)
         .map((u) => u.criterion.trim())
         .filter(Boolean);
-      const byFormType = getDefaultUatCriteriaForFormType(json.ticket.form_type);
+      const byFormType =
+        loadedMasterUat.length > 0
+          ? loadedMasterUat
+          : getDefaultUatCriteriaForFormType(json.ticket.form_type);
       const fallbackByWorkType =
         DEFAULT_UAT_TEMPLATES[json.ticket.work_type === "APLIKASI" ? "APLIKASI" : "VISUALISASI"];
       const defaultCriteria = byFormType.length > 0 ? byFormType : fallbackByWorkType;
@@ -274,7 +282,10 @@ export default function DtoTicketDetailPage() {
   }
 
   function loadUatTemplate() {
-    const byFormType = getDefaultUatCriteriaForFormType(ticket.form_type);
+    const byFormType =
+      masterUatTemplate.length > 0
+        ? masterUatTemplate
+        : getDefaultUatCriteriaForFormType(ticket.form_type);
     const typeKey = ticket.work_type === "APLIKASI" ? "APLIKASI" : "VISUALISASI";
     const template = byFormType.length > 0 ? byFormType : DEFAULT_UAT_TEMPLATES[typeKey];
     setUatCriteria(template);

@@ -3,6 +3,9 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
 import { ConflictError } from "@/lib/repo/types";
+import { getMasterUatCriteriaByFormType } from "@/lib/master-data";
+
+export const dynamic = "force-dynamic";
 
 const patchMetadataSchema = z.object({
   period_month: z.string().trim().optional(),
@@ -33,7 +36,9 @@ export async function GET(
   const [detail, users] = await Promise.all([repo.getTicketDetail(id), repo.listUsers()]);
   if (!detail) return NextResponse.json({ error: "Tiket tidak ditemukan." }, { status: 404 });
 
-  return NextResponse.json({ ...detail, users });
+  const uatTemplateCriteria = await getMasterUatCriteriaByFormType(detail.ticket.form_type);
+
+  return NextResponse.json({ ...detail, users, uatTemplateCriteria });
 }
 
 export async function PATCH(

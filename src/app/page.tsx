@@ -19,6 +19,7 @@ import {
   type FormFieldRow,
   type RequestFormType,
 } from "@/lib/form-templates";
+import type { MasterFormTypeOption } from "@/lib/master-data";
 
 interface Receipt {
   ticket_id: string;
@@ -30,6 +31,16 @@ interface Receipt {
 
 export default function PublicRequestFormPage() {
   const [unitOptions, setUnitOptions] = useState<string[]>(DEFAULT_UNIT_OPTIONS);
+  const [formTypes, setFormTypes] = useState<MasterFormTypeOption[]>(() =>
+    REQUEST_FORM_TYPES.map((ft) => ({ ...ft }))
+  );
+  const [fieldOptions, setFieldOptions] = useState({
+    priority: [...PRIORITY_OPTIONS] as string[],
+    form_fields: [...FORM_FIELD_TYPES] as string[],
+    form_outputs: [...FORM_OUTPUT_OPTIONS] as string[],
+    data_purpose: [...DATA_PURPOSE_OPTIONS] as string[],
+    output_format: [...DATA_FORMAT_OPTIONS] as string[],
+  });
   const [formType, setFormType] = useState<RequestFormType>("Permintaan Dashboard");
 
   // Identitas
@@ -84,10 +95,28 @@ export default function PublicRequestFormPage() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    fetch("/api/public/form-config")
+    fetch("/api/public/form-config", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.units?.length) setUnitOptions(data.units);
+        if (data?.formTypes?.length) setFormTypes(data.formTypes);
+        if (data?.fieldOptions) {
+          setFieldOptions((prev) => ({
+            priority: data.fieldOptions.priority?.length ? data.fieldOptions.priority : prev.priority,
+            form_fields: data.fieldOptions.form_fields?.length
+              ? data.fieldOptions.form_fields
+              : prev.form_fields,
+            form_outputs: data.fieldOptions.form_outputs?.length
+              ? data.fieldOptions.form_outputs
+              : prev.form_outputs,
+            data_purpose: data.fieldOptions.data_purpose?.length
+              ? data.fieldOptions.data_purpose
+              : prev.data_purpose,
+            output_format: data.fieldOptions.output_format?.length
+              ? data.fieldOptions.output_format
+              : prev.output_format,
+          }));
+        }
       })
       .catch(() => {});
   }, []);
@@ -220,7 +249,7 @@ export default function PublicRequestFormPage() {
     }
   }
 
-  const activeTemplate = REQUEST_FORM_TYPES.find((t) => t.value === formType);
+  const activeTemplate = formTypes.find((t) => t.value === formType);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -350,7 +379,7 @@ export default function PublicRequestFormPage() {
                   size="md"
                   value={formType}
                   onChange={(val) => setFormType(val as RequestFormType)}
-                  options={REQUEST_FORM_TYPES.map((ft) => ({
+                  options={formTypes.map((ft) => ({
                     value: ft.value,
                     label: ft.label,
                   }))}
@@ -477,7 +506,7 @@ export default function PublicRequestFormPage() {
                       size="md"
                       value={priority}
                       onChange={(val) => setPriority(val)}
-                      options={PRIORITY_OPTIONS.map((p) => ({ value: p, label: p }))}
+                      options={fieldOptions.priority.map((p) => ({ value: p, label: p }))}
                     />
                   </div>
                   <div>
@@ -686,7 +715,7 @@ export default function PublicRequestFormPage() {
                               }}
                               className="sm:col-span-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
                             >
-                              {FORM_FIELD_TYPES.map((t) => (
+                              {fieldOptions.form_fields.map((t) => (
                                 <option key={t} value={t}>
                                   {t}
                                 </option>
@@ -767,7 +796,7 @@ export default function PublicRequestFormPage() {
                         Output yang Diinginkan <span className="text-[var(--st-rev-dot)]">*</span>
                       </p>
                       <div className="flex flex-wrap gap-3">
-                        {FORM_OUTPUT_OPTIONS.map((opt) => (
+                        {fieldOptions.form_outputs.map((opt) => (
                           <label
                             key={opt}
                             className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs text-[var(--text-main)] cursor-pointer"
@@ -798,7 +827,7 @@ export default function PublicRequestFormPage() {
                           onChange={(e) => setDataPurpose(e.target.value)}
                           className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
                         >
-                          {DATA_PURPOSE_OPTIONS.map((opt) => (
+                          {fieldOptions.data_purpose.map((opt) => (
                             <option key={opt} value={opt}>
                               {opt}
                             </option>
@@ -815,7 +844,7 @@ export default function PublicRequestFormPage() {
                           onChange={(e) => setDataFormat(e.target.value)}
                           className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
                         >
-                          {DATA_FORMAT_OPTIONS.map((fmt) => (
+                          {fieldOptions.output_format.map((fmt) => (
                             <option key={fmt} value={fmt}>
                               {fmt}
                             </option>

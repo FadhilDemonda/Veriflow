@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getUnitOptionsFromExcel } from "@/lib/excel-units";
-import { REQUEST_FORM_TYPES } from "@/lib/form-templates";
+import { getMasterFormConfig } from "@/lib/master-data";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const units = await getUnitOptionsFromExcel();
-  return NextResponse.json({
-    units,
-    formTypes: REQUEST_FORM_TYPES,
+  const config = await getMasterFormConfig();
+  return NextResponse.json(config, {
+    headers: { "Cache-Control": "no-store" },
   });
 }
