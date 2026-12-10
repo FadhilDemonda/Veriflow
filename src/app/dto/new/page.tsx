@@ -1,17 +1,63 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
+import { ModernSelect } from "@/components/ModernSelect";
+import { DEFAULT_RECAP_MASTER, DEFAULT_UNIT_OPTIONS } from "@/lib/form-templates";
+import type { MasterRecapOptions } from "@/lib/master-data";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
+
+const DEFAULT_MASTER_OPTIONS: MasterRecapOptions = {
+  units: [...DEFAULT_UNIT_OPTIONS],
+  ruang_lingkup: [...DEFAULT_RECAP_MASTER.ruang_lingkup],
+  jenis_kegiatan: [...DEFAULT_RECAP_MASTER.jenis_kegiatan],
+  digitalisasi: [...DEFAULT_RECAP_MASTER.digitalisasi],
+  jenis_digital: [...DEFAULT_RECAP_MASTER.jenis_digital],
+  analisis: [...DEFAULT_RECAP_MASTER.analisis],
+};
 
 export default function DtoNewTaskPage() {
   const router = useRouter();
   const { loading, user, users, tickets } = useDtoWorkspace();
+  const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(DEFAULT_MASTER_OPTIONS);
+
+  const [title, setTitle] = useState("");
+  const [unit, setUnit] = useState("");
+  const [workType, setWorkType] = useState("");
+  const [executorNik, setExecutorNik] = useState("");
+  const [status, setStatus] = useState<"SUBMITTED" | "IN_PROGRESS" | "DONE">("IN_PROGRESS");
+  const [description, setDescription] = useState("");
+  const [periodMonth, setPeriodMonth] = useState("");
+  const [workScope, setWorkScope] = useState("");
+  const [dateStr, setDateStr] = useState("");
+  const [pillar, setPillar] = useState("");
+  const [platform, setPlatform] = useState("");
+  const [analyticsType, setAnalyticsType] = useState("");
+  const [queryDocUrl, setQueryDocUrl] = useState("");
+  const [deliverableUrl, setDeliverableUrl] = useState("");
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/dto/master-recap", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.units?.length) {
+          setMasterOptions(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (user?.nik && !executorNik) {
+      setExecutorNik(user.nik);
+    }
+  }, [user, executorNik]);
 
   if (loading || !user) {
     return (
@@ -24,28 +70,36 @@ export default function DtoNewTaskPage() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-    setSaving(true);
-    const fd = new FormData(e.currentTarget);
 
+    if (!unit.trim()) {
+      setError("Unit / Domain wajib dipilih.");
+      return;
+    }
+    if (!workType.trim()) {
+      setError("Jenis kegiatan wajib dipilih.");
+      return;
+    }
+
+    setSaving(true);
     try {
       const res = await fetch("/api/dto/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: String(fd.get("title") ?? ""),
-          unit: String(fd.get("unit") ?? "DTO"),
-          work_type: String(fd.get("work_type") ?? "APLIKASI"),
-          description: String(fd.get("description") ?? ""),
-          period_month: String(fd.get("period_month") ?? ""),
-          work_scope: String(fd.get("work_scope") ?? "INDIVIDU"),
-          pillar: String(fd.get("pillar") ?? "DIGITAL"),
-          platform: String(fd.get("platform") ?? ""),
-          analytics_type: String(fd.get("analytics_type") ?? ""),
-          query_doc_url: String(fd.get("query_doc_url") ?? ""),
-          deliverable_url: String(fd.get("deliverable_url") ?? ""),
-          executor_nik: String(fd.get("executor_nik") ?? user?.nik ?? ""),
-          date_str: String(fd.get("date_str") ?? ""),
-          status: String(fd.get("status") ?? "IN_PROGRESS"),
+          title,
+          unit,
+          work_type: workType,
+          description,
+          period_month: periodMonth,
+          work_scope: workScope,
+          pillar,
+          platform,
+          analytics_type: analyticsType,
+          query_doc_url: queryDocUrl,
+          deliverable_url: deliverableUrl,
+          executor_nik: executorNik || user?.nik || "",
+          date_str: dateStr,
+          status,
         }),
       });
       const json = await res.json();
@@ -96,22 +150,25 @@ export default function DtoNewTaskPage() {
               </label>
               <input
                 id="nt-title"
-                name="title"
                 required
-                placeholder="cth: OPTIMASI QUERY BILLING RANAP"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Masukkan judul tugas..."
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-sm text-[var(--text-main)]"
               />
             </div>
 
             <div>
               <label htmlFor="nt-unit" className="block text-xs font-medium text-[var(--text-main)] mb-1.5">
-                Unit / Domain
+                Unit / Domain <span className="text-[var(--st-rev-text)]">*</span>
               </label>
-              <input
+              <ModernSelect
                 id="nt-unit"
-                name="unit"
-                defaultValue="DTO"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-sm text-[var(--text-main)]"
+                size="md"
+                value={unit}
+                onChange={setUnit}
+                placeholder="Pilih unit / domain..."
+                options={masterOptions.units.map((u) => ({ value: u, label: u }))}
               />
             </div>
           </div>
@@ -119,51 +176,50 @@ export default function DtoNewTaskPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="nt-type" className="block text-xs font-medium text-[var(--text-main)] mb-1.5">
-                Jenis
+                Jenis Kegiatan <span className="text-[var(--st-rev-text)]">*</span>
               </label>
-              <select
+              <ModernSelect
                 id="nt-type"
-                name="work_type"
-                defaultValue="APLIKASI"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-sm text-[var(--text-main)]"
-              >
-                <option value="VISUALISASI">VISUALISASI</option>
-                <option value="APLIKASI">APLIKASI</option>
-              </select>
+                size="md"
+                value={workType}
+                onChange={setWorkType}
+                placeholder="Pilih jenis kegiatan..."
+                options={masterOptions.jenis_kegiatan.map((j) => ({ value: j, label: j }))}
+              />
             </div>
 
             <div>
               <label htmlFor="nt-pic" className="block text-xs font-medium text-[var(--text-main)] mb-1.5">
                 PIC
               </label>
-              <select
+              <ModernSelect
                 id="nt-pic"
-                name="executor_nik"
-                defaultValue={user.nik}
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-sm text-[var(--text-main)]"
-              >
-                {users.map((u) => (
-                  <option key={u.nik} value={u.nik}>
-                    {u.name} ({u.nik})
-                  </option>
-                ))}
-              </select>
+                size="md"
+                value={executorNik}
+                onChange={setExecutorNik}
+                placeholder="Pilih PIC..."
+                options={users.map((u) => ({
+                  value: u.nik,
+                  label: `${u.name} (${u.nik})`,
+                }))}
+              />
             </div>
 
             <div>
               <label htmlFor="nt-status" className="block text-xs font-medium text-[var(--text-main)] mb-1.5">
                 Status Awal
               </label>
-              <select
+              <ModernSelect
                 id="nt-status"
-                name="status"
-                defaultValue="IN_PROGRESS"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-sm text-[var(--text-main)]"
-              >
-                <option value="SUBMITTED">Request</option>
-                <option value="IN_PROGRESS">Dikerjakan</option>
-                <option value="DONE">Selesai</option>
-              </select>
+                size="md"
+                value={status}
+                onChange={(val) => setStatus(val as "SUBMITTED" | "IN_PROGRESS" | "DONE")}
+                options={[
+                  { value: "SUBMITTED", label: "Request" },
+                  { value: "IN_PROGRESS", label: "Dikerjakan" },
+                  { value: "DONE", label: "Selesai" },
+                ]}
+              />
             </div>
           </div>
 
@@ -173,8 +229,9 @@ export default function DtoNewTaskPage() {
             </label>
             <textarea
               id="nt-desc"
-              name="description"
               rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
               placeholder="Detail pekerjaan internal..."
               className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-sm text-[var(--text-main)]"
             />
@@ -187,20 +244,22 @@ export default function DtoNewTaskPage() {
               </label>
               <input
                 id="nt-month"
-                name="period_month"
-                placeholder="Desember 2026"
+                value={periodMonth}
+                onChange={(e) => setPeriodMonth(e.target.value)}
+                placeholder="Contoh: Desember 2026"
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>
             <div>
               <label htmlFor="nt-scope" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
-                Skala
+                Ruang Lingkup
               </label>
-              <input
+              <ModernSelect
                 id="nt-scope"
-                name="work_scope"
-                defaultValue="INDIVIDU"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                value={workScope}
+                onChange={setWorkScope}
+                placeholder="Pilih ruang lingkup..."
+                options={masterOptions.ruang_lingkup.map((s) => ({ value: s, label: s }))}
               />
             </div>
             <div>
@@ -209,42 +268,46 @@ export default function DtoNewTaskPage() {
               </label>
               <input
                 id="nt-date"
-                name="date_str"
-                placeholder="09/12/2026"
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+                placeholder="DD/MM/YYYY"
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>
             <div>
               <label htmlFor="nt-pillar" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
-                Pilar
+                Digitalisasi / Pilar
               </label>
-              <input
+              <ModernSelect
                 id="nt-pillar"
-                name="pillar"
-                defaultValue="DIGITAL"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                value={pillar}
+                onChange={setPillar}
+                placeholder="Pilih digitalisasi..."
+                options={masterOptions.digitalisasi.map((d) => ({ value: d, label: d }))}
               />
             </div>
             <div>
               <label htmlFor="nt-platform" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
-                Platform
+                Platform / Jenis Digital
               </label>
-              <input
+              <ModernSelect
                 id="nt-platform"
-                name="platform"
-                placeholder="SUPERSET / POSTGRESQL / APPSCRIPT"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                value={platform}
+                onChange={setPlatform}
+                placeholder="Pilih platform..."
+                options={masterOptions.jenis_digital.map((p) => ({ value: p, label: p }))}
               />
             </div>
             <div>
               <label htmlFor="nt-analitik" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
                 Analitik
               </label>
-              <input
+              <ModernSelect
                 id="nt-analitik"
-                name="analytics_type"
-                placeholder="DESCRIPTIVE / OPERATIONAL"
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                value={analyticsType}
+                onChange={setAnalyticsType}
+                placeholder="Pilih analitik..."
+                options={masterOptions.analisis.map((a) => ({ value: a, label: a }))}
               />
             </div>
           </div>
@@ -252,12 +315,13 @@ export default function DtoNewTaskPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="nt-qurl" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
-                Link Query (Herbarium)
+                Link Query / Dataset
               </label>
               <input
                 id="nt-qurl"
-                name="query_doc_url"
-                placeholder="https://herbariumm.netlify.app/..."
+                value={queryDocUrl}
+                onChange={(e) => setQueryDocUrl(e.target.value)}
+                placeholder="Masukkan link query / dataset..."
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>
@@ -267,8 +331,9 @@ export default function DtoNewTaskPage() {
               </label>
               <input
                 id="nt-durl"
-                name="deliverable_url"
-                placeholder="http://192.168.0.88:8088/superset/..."
+                value={deliverableUrl}
+                onChange={(e) => setDeliverableUrl(e.target.value)}
+                placeholder="Masukkan link hasil / output..."
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>

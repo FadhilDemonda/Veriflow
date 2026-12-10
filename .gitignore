@@ -4,5 +4,6 @@ out
 .env
 .env.local
 data/
+.netlify/
 *.tsbuildinfo
 next-env.d.ts

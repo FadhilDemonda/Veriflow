@@ -20,7 +20,24 @@ import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
 import { RECAP_HEADERS, formatRecapTsv, safeExternalUrl } from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
+import { DEFAULT_RECAP_MASTER, DEFAULT_UNIT_OPTIONS } from "@/lib/form-templates";
+import type { MasterRecapOptions } from "@/lib/master-data";
 import type { RecapEntry, TicketSummary } from "@/types/domain";
+
+const DEFAULT_MASTER_RECAP_OPTIONS: MasterRecapOptions = {
+  units: [...DEFAULT_UNIT_OPTIONS],
+  ruang_lingkup: [...DEFAULT_RECAP_MASTER.ruang_lingkup],
+  jenis_kegiatan: [...DEFAULT_RECAP_MASTER.jenis_kegiatan],
+  digitalisasi: [...DEFAULT_RECAP_MASTER.digitalisasi],
+  jenis_digital: [...DEFAULT_RECAP_MASTER.jenis_digital],
+  analisis: [...DEFAULT_RECAP_MASTER.analisis],
+};
+
+function withCurrentOption(list: string[], current: string): string[] {
+  const trimmed = current.trim();
+  if (!trimmed || list.includes(trimmed)) return list;
+  return [trimmed, ...list];
+}
 
 interface RecapFormState {
   recap_id?: string;
@@ -55,14 +72,14 @@ function emptyFormState(defaultNik = ""): RecapFormState {
   return {
     source_ticket_id: "",
     period_month: getDefaultMonthLabel(),
-    work_scope: "TIM",
+    work_scope: "",
     unit: "",
-    work_type: "VISUALISASI",
+    work_type: "",
     title: "",
     description: "",
-    pillar: "DIGITAL",
-    platform: "SUPERSET",
-    analytics_type: "DESCRIPTIVE",
+    pillar: "",
+    platform: "",
+    analytics_type: "",
     query_doc_url: "",
     deliverable_url: "",
     executor_nik: defaultNik,
@@ -73,6 +90,9 @@ function emptyFormState(defaultNik = ""): RecapFormState {
 export default function DtoRecapPage() {
   const { loading, user, users, tickets } = useDtoWorkspace();
   const [entries, setEntries] = useState<RecapEntry[]>([]);
+  const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(
+    DEFAULT_MASTER_RECAP_OPTIONS
+  );
   const [loadingRecap, setLoadingRecap] = useState(true);
   const [monthFilter, setMonthFilter] = useState("ALL");
   const [picFilter, setPicFilter] = useState("ALL");
@@ -102,6 +122,14 @@ export default function DtoRecapPage() {
 
   useEffect(() => {
     loadEntries();
+    fetch("/api/dto/master-recap", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.units?.length) {
+          setMasterOptions(data);
+        }
+      })
+      .catch(() => {});
   }, [loadEntries]);
 
   if (loading || !user) {
@@ -217,6 +245,14 @@ export default function DtoRecapPage() {
   async function handleSaveForm(e: FormEvent) {
     e.preventDefault();
     setFormError("");
+    if (!formState.unit.trim()) {
+      setFormError("Unit wajib dipilih.");
+      return;
+    }
+    if (!formState.work_type.trim()) {
+      setFormError("Jenis kegiatan wajib dipilih.");
+      return;
+    }
     setSaving(true);
     try {
       const isEdit = Boolean(formState.recap_id);
@@ -612,12 +648,17 @@ export default function DtoRecapPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Skala</label>
-                  <input
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">
+                    Ruang Lingkup
+                  </label>
+                  <ModernSelect
                     value={formState.work_scope}
-                    onChange={(e) => setFormState({ ...formState, work_scope: e.target.value })}
-                    placeholder="TIM / INDIVIDU"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                    onChange={(val) => setFormState({ ...formState, work_scope: val })}
+                    placeholder="Pilih ruang lingkup..."
+                    options={withCurrentOption(
+                      masterOptions.ruang_lingkup,
+                      formState.work_scope
+                    ).map((s) => ({ value: s, label: s }))}
                   />
                 </div>
                 <div>
@@ -634,22 +675,28 @@ export default function DtoRecapPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">Unit *</label>
-                  <input
-                    required
+                  <ModernSelect
                     value={formState.unit}
-                    onChange={(e) => setFormState({ ...formState, unit: e.target.value })}
-                    placeholder="RAWAT INAP / IGD"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                    onChange={(val) => setFormState({ ...formState, unit: val })}
+                    placeholder="Pilih unit..."
+                    options={withCurrentOption(masterOptions.units, formState.unit).map((u) => ({
+                      value: u,
+                      label: u,
+                    }))}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Jenis *</label>
-                  <input
-                    required
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">
+                    Jenis Kegiatan *
+                  </label>
+                  <ModernSelect
                     value={formState.work_type}
-                    onChange={(e) => setFormState({ ...formState, work_type: e.target.value })}
-                    placeholder="VISUALISASI / APLIKASI"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                    onChange={(val) => setFormState({ ...formState, work_type: val })}
+                    placeholder="Pilih jenis kegiatan..."
+                    options={withCurrentOption(
+                      masterOptions.jenis_kegiatan,
+                      formState.work_type
+                    ).map((j) => ({ value: j, label: j }))}
                   />
                 </div>
                 <div>
@@ -687,30 +734,42 @@ export default function DtoRecapPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Pilar</label>
-                  <input
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">
+                    Digitalisasi / Pilar
+                  </label>
+                  <ModernSelect
                     value={formState.pillar}
-                    onChange={(e) => setFormState({ ...formState, pillar: e.target.value })}
-                    placeholder="DIGITAL"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                    onChange={(val) => setFormState({ ...formState, pillar: val })}
+                    placeholder="Pilih digitalisasi..."
+                    options={withCurrentOption(masterOptions.digitalisasi, formState.pillar).map(
+                      (d) => ({ value: d, label: d })
+                    )}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Platform</label>
-                  <input
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">
+                    Platform / Jenis Digital
+                  </label>
+                  <ModernSelect
                     value={formState.platform}
-                    onChange={(e) => setFormState({ ...formState, platform: e.target.value })}
-                    placeholder="SUPERSET / WEB"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                    onChange={(val) => setFormState({ ...formState, platform: val })}
+                    placeholder="Pilih platform..."
+                    options={withCurrentOption(
+                      masterOptions.jenis_digital,
+                      formState.platform
+                    ).map((p) => ({ value: p, label: p }))}
                   />
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">Analitik</label>
-                  <input
+                  <ModernSelect
                     value={formState.analytics_type}
-                    onChange={(e) => setFormState({ ...formState, analytics_type: e.target.value })}
-                    placeholder="DESCRIPTIVE"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                    onChange={(val) => setFormState({ ...formState, analytics_type: val })}
+                    placeholder="Pilih analitik..."
+                    options={withCurrentOption(
+                      masterOptions.analisis,
+                      formState.analytics_type
+                    ).map((a) => ({ value: a, label: a }))}
                   />
                 </div>
               </div>
@@ -718,25 +777,25 @@ export default function DtoRecapPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Link Query (Herbarium)
+                    Link Query / Dataset
                   </label>
                   <input
                     value={formState.query_doc_url}
                     onChange={(e) => setFormState({ ...formState, query_doc_url: e.target.value })}
-                    placeholder="https://herbariumm.netlify.app/..."
+                    placeholder="Masukkan link query / dataset..."
                     className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Link Output (Superset / Web)
+                    Link Output
                   </label>
                   <input
                     value={formState.deliverable_url}
                     onChange={(e) =>
                       setFormState({ ...formState, deliverable_url: e.target.value })
                     }
-                    placeholder="http://192.168.0.88:8088/superset/..."
+                    placeholder="Masukkan link hasil / output..."
                     className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
                   />
                 </div>

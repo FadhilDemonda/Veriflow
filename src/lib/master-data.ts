@@ -2,6 +2,7 @@ import { getUnitOptionsFromExcel } from "./excel-units";
 import {
   DATA_FORMAT_OPTIONS,
   DATA_PURPOSE_OPTIONS,
+  DEFAULT_RECAP_MASTER,
   FORM_FIELD_TYPES,
   FORM_OUTPUT_OPTIONS,
   FORM_PAYLOAD_LABELS,
@@ -208,4 +209,51 @@ export async function getMasterUatCriteriaByFormType(formType?: string): Promise
     if (parsed.length > 0) return parsed;
   }
   return getDefaultUatCriteriaForFormType(formType);
+}
+
+export interface MasterRecapOptions {
+  units: string[];
+  ruang_lingkup: string[];
+  jenis_kegiatan: string[];
+  digitalisasi: string[];
+  jenis_digital: string[];
+  analisis: string[];
+}
+
+function extractUniqueColumn(rows: SheetRowRecord[], key: string, fallback: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const row of rows) {
+    const val = (row.data[key] ?? "").trim();
+    if (!val || seen.has(val)) continue;
+    seen.add(val);
+    out.push(val);
+  }
+  return out.length > 0 ? out : [...fallback];
+}
+
+export function parseRecapMasterFromSheet(
+  rows: SheetRowRecord[],
+  units: string[]
+): MasterRecapOptions {
+  return {
+    units,
+    ruang_lingkup: extractUniqueColumn(rows, "ruang_lingkup", DEFAULT_RECAP_MASTER.ruang_lingkup),
+    jenis_kegiatan: extractUniqueColumn(rows, "jenis_kegiatan", DEFAULT_RECAP_MASTER.jenis_kegiatan),
+    digitalisasi: extractUniqueColumn(rows, "digitalisasi", DEFAULT_RECAP_MASTER.digitalisasi),
+    jenis_digital: extractUniqueColumn(rows, "jenis_digital", DEFAULT_RECAP_MASTER.jenis_digital),
+    analisis: extractUniqueColumn(rows, "analisis", DEFAULT_RECAP_MASTER.analisis),
+  };
+}
+
+export async function getMasterRecapOptions(): Promise<MasterRecapOptions> {
+  if (process.env.DATA_SOURCE === "sheets") {
+    const [units, recapSheet] = await Promise.all([
+      getMasterUnits(),
+      readTabRowsOptional("MASTER_REKAP"),
+    ]);
+    return parseRecapMasterFromSheet(recapSheet.rows, units);
+  }
+  const units = await getUnitOptionsFromExcel();
+  return parseRecapMasterFromSheet([], units);
 }

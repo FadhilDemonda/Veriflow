@@ -119,6 +119,13 @@ export const SHEET_HEADERS = {
     "criterion",
     "default_status",
   ],
+  MASTER_REKAP: [
+    "ruang_lingkup",
+    "jenis_kegiatan",
+    "digitalisasi",
+    "jenis_digital",
+    "analisis",
+  ],
 } as const;
 
 export type SheetTabName = keyof typeof SHEET_HEADERS;

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   parseFormConfigFromSheet,
+  parseRecapMasterFromSheet,
   parseRemindersFromSheet,
   parseUatCriteriaFromSheet,
   parseUnitsFromSheet,
 } from "../master-data";
+import { DEFAULT_RECAP_MASTER } from "../form-templates";
 import type { SheetRowRecord } from "../repo/sheets-client";
 
 function makeRow(rowNumber: number, data: Record<string, string>): SheetRowRecord {
@@ -153,5 +155,34 @@ describe("parseFormConfigFromSheet", () => {
     expect(config.fieldLabels.priority).toBe("Tingkat Prioritas");
     expect(config.fieldOptions.priority).toEqual(["Kritis", "Tinggi", "Sedang"]);
     expect(config.fieldOptions.form_outputs).toEqual(["Sheets", "PDF"]);
+  });
+});
+
+describe("parseRecapMasterFromSheet", () => {
+  it("extracts deduplicated recap master columns and falls back to defaults for empty columns", () => {
+    const rows = [
+      makeRow(2, {
+        ruang_lingkup: "TIM",
+        jenis_kegiatan: "VISUALISASI",
+        digitalisasi: "DIGITAL",
+        jenis_digital: "SUPERSET",
+        analisis: "",
+      }),
+      makeRow(3, {
+        ruang_lingkup: "UNIT PELAYANAN",
+        jenis_kegiatan: "VISUALISASI",
+        digitalisasi: "MANUAL",
+        jenis_digital: "STREAMLIT",
+        analisis: "",
+      }),
+    ];
+
+    const res = parseRecapMasterFromSheet(rows, ["IGD", "Gizi"]);
+    expect(res.units).toEqual(["IGD", "Gizi"]);
+    expect(res.ruang_lingkup).toEqual(["TIM", "UNIT PELAYANAN"]);
+    expect(res.jenis_kegiatan).toEqual(["VISUALISASI"]);
+    expect(res.digitalisasi).toEqual(["DIGITAL", "MANUAL"]);
+    expect(res.jenis_digital).toEqual(["SUPERSET", "STREAMLIT"]);
+    expect(res.analisis).toEqual([...DEFAULT_RECAP_MASTER.analisis]);
   });
 });

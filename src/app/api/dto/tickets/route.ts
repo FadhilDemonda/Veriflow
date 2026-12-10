@@ -5,12 +5,12 @@ import { getRepo } from "@/lib/repo";
 
 const createDtoTaskSchema = z.object({
   title: z.string().trim().min(3, "Judul tugas wajib diisi"),
-  unit: z.string().trim().min(1).default("DTO"),
-  work_type: z.string().trim().min(1).default("APLIKASI"),
+  unit: z.string().trim().min(1, "Unit wajib dipilih"),
+  work_type: z.string().trim().min(1, "Jenis kegiatan wajib dipilih"),
   description: z.string().trim().optional().default(""),
   period_month: z.string().trim().optional().default(""),
-  work_scope: z.string().trim().optional().default("INDIVIDU"),
-  pillar: z.string().trim().optional().default("DIGITAL"),
+  work_scope: z.string().trim().optional().default(""),
+  pillar: z.string().trim().optional().default(""),
   platform: z.string().trim().optional().default(""),
   analytics_type: z.string().trim().optional().default(""),
   query_doc_url: z.string().trim().optional().default(""),

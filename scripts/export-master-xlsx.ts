@@ -4,6 +4,7 @@ import zlib from "zlib";
 import {
   DATA_FORMAT_OPTIONS,
   DATA_PURPOSE_OPTIONS,
+  DEFAULT_RECAP_MASTER,
   DEFAULT_UAT_CRITERIA_BY_FORM_TYPE,
   DEFAULT_UNIT_OPTIONS,
   DEFAULT_WORK_TASKS_BY_FORM_TYPE,
@@ -390,6 +391,26 @@ async function main() {
           "PASS",
         ])
       ),
+    },
+    {
+      name: "MASTER_REKAP",
+      headers: [...SHEET_HEADERS.MASTER_REKAP],
+      rows: (() => {
+        const maxLen = Math.max(
+          DEFAULT_RECAP_MASTER.ruang_lingkup.length,
+          DEFAULT_RECAP_MASTER.jenis_kegiatan.length,
+          DEFAULT_RECAP_MASTER.digitalisasi.length,
+          DEFAULT_RECAP_MASTER.jenis_digital.length,
+          DEFAULT_RECAP_MASTER.analisis.length
+        );
+        return Array.from({ length: maxLen }, (_, idx) => [
+          DEFAULT_RECAP_MASTER.ruang_lingkup[idx] ?? "",
+          DEFAULT_RECAP_MASTER.jenis_kegiatan[idx] ?? "",
+          DEFAULT_RECAP_MASTER.digitalisasi[idx] ?? "",
+          DEFAULT_RECAP_MASTER.jenis_digital[idx] ?? "",
+          DEFAULT_RECAP_MASTER.analisis[idx] ?? "",
+        ]);
+      })(),
     },
   ];
 

@@ -1110,7 +1110,7 @@ export default function DtoTicketDetailPage() {
                               id="uat-qurl"
                               value={uatQueryUrl}
                               onChange={(e) => setUatQueryUrl(e.target.value)}
-                              placeholder="https://herbariumm.netlify.app/..."
+                              placeholder="Masukkan link query / dataset..."
                               className="flex-1 bg-transparent font-mono text-xs tracking-[-0.01em] text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
                             />
                           </div>
@@ -1129,7 +1129,7 @@ export default function DtoTicketDetailPage() {
                               id="uat-durl"
                               value={uatOutputUrl}
                               onChange={(e) => setUatOutputUrl(e.target.value)}
-                              placeholder="http://192.168.0.88:8088/superset/..."
+                              placeholder="Masukkan link hasil / output..."
                               className="flex-1 bg-transparent font-mono text-xs tracking-[-0.01em] text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
                             />
                           </div>
