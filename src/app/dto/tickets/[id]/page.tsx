@@ -1,0 +1,1498 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import {
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Database,
+  ExternalLink,
+  Lightbulb,
+  MessageCircle,
+  MoreVertical,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  Send,
+  Trash2,
+  UserCheck,
+  Wrench,
+} from "lucide-react";
+import { DtoShell } from "@/components/DtoShell";
+import { ModernSelect } from "@/components/ModernSelect";
+import { useDtoWorkspace } from "@/lib/use-dto-workspace";
+import { copyToClipboard } from "@/lib/clipboard";
+import { getDefaultUatCriteriaForFormType, getFormPayloadLabel } from "@/lib/form-templates";
+import {
+  DEFAULT_UAT_TEMPLATES,
+  STATUS_LABELS,
+  buildUatLink,
+  buildWaUatUrl,
+} from "@/lib/workflow";
+import type { PublicDtoUser, TicketDetail } from "@/types/domain";
+
+export default function DtoTicketDetailPage() {
+  const params = useParams<{ id: string }>();
+  const ticketId = params.id;
+  const { user, users: workspaceUsers, tickets, reload: reloadWorkspace } = useDtoWorkspace();
+
+  const [detail, setDetail] = useState<TicketDetail | null>(null);
+  const [users, setUsers] = useState<PublicDtoUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskError, setNewTaskError] = useState("");
+  const newTaskInputRef = useRef<HTMLInputElement>(null);
+  const [uatCriteria, setUatCriteria] = useState<string[]>([]);
+  const [newUatCriterion, setNewUatCriterion] = useState("");
+  const [showUatMoreMenu, setShowUatMoreMenu] = useState(false);
+  const uatMoreMenuRef = useRef<HTMLDivElement>(null);
+  const [showUatApproveMenu, setShowUatApproveMenu] = useState(false);
+  const uatApproveMenuRef = useRef<HTMLDivElement>(null);
+  const [uatOutputUrl, setUatOutputUrl] = useState("");
+  const [uatQueryUrl, setUatQueryUrl] = useState("");
+  const [savingPic, setSavingPic] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
+  const [reopenNote, setReopenNote] = useState("");
+  const [showReopenForm, setShowReopenForm] = useState(false);
+  const [showUpdateForm, setShowUpdateForm] = useState(false);
+  const [updateDesc, setUpdateDesc] = useState("");
+  const [updateMonth, setUpdateMonth] = useState(() =>
+    new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })
+  );
+  const [toast, setToast] = useState("");
+  const [copiedUat, setCopiedUat] = useState(false);
+
+  const loadDetail = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/dto/tickets/${encodeURIComponent(ticketId)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      setDetail({
+        ticket: json.ticket,
+        workTasks: json.workTasks ?? [],
+        uatItems: json.uatItems ?? [],
+        logs: json.logs ?? [],
+      });
+      setUsers(json.users ?? []);
+      setUatOutputUrl(json.ticket.deliverable_url ?? "");
+      setUatQueryUrl(json.ticket.query_doc_url ?? "");
+      const loadedUatItems: TicketDetail["uatItems"] = json.uatItems ?? [];
+      const loadedLogs: TicketDetail["logs"] = json.logs ?? [];
+      const prevCycleCriteria = loadedUatItems
+        .filter((u) => u.uat_cycle === json.ticket.current_uat_cycle)
+        .sort((a, b) => a.order_no - b.order_no)
+        .map((u) => u.criterion.trim())
+        .filter(Boolean);
+      const byFormType = getDefaultUatCriteriaForFormType(json.ticket.form_type);
+      const fallbackByWorkType =
+        DEFAULT_UAT_TEMPLATES[json.ticket.work_type === "APLIKASI" ? "APLIKASI" : "VISUALISASI"];
+      const defaultCriteria = byFormType.length > 0 ? byFormType : fallbackByWorkType;
+      const baseCriteria = prevCycleCriteria.length > 0 ? prevCycleCriteria : defaultCriteria;
+      const combinedCriteria = [...baseCriteria];
+      if (json.ticket.status === "REVISION") {
+        const revLog = loadedLogs.find(
+          (l) => (l.action === "UAT_REVISION" || l.action === "REVISION_REQUEST") && l.note.trim()
+        );
+        if (revLog) {
+          for (const line of revLog.note.split(/\r?\n/)) {
+            const clean = line.trim();
+            if (clean && !combinedCriteria.includes(clean)) {
+              combinedCriteria.push(clean);
+            }
+          }
+        }
+      }
+      if (combinedCriteria.length > 0) {
+        setUatCriteria((prev) => (prev.length > 0 ? prev : combinedCriteria));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [ticketId]);
+
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
+
+  useEffect(() => {
+    if (!showUatMoreMenu && !showUatApproveMenu) return;
+    function handleOutside(e: MouseEvent) {
+      if (uatMoreMenuRef.current && !uatMoreMenuRef.current.contains(e.target as Node)) {
+        setShowUatMoreMenu(false);
+      }
+      if (uatApproveMenuRef.current && !uatApproveMenuRef.current.contains(e.target as Node)) {
+        setShowUatApproveMenu(false);
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setShowUatMoreMenu(false);
+        setShowUatApproveMenu(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [showUatMoreMenu, showUatApproveMenu]);
+
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2800);
+  }
+
+  if (loading || !user || !detail) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">
+        Memuat detail tiket...
+      </div>
+    );
+  }
+
+  const { ticket, workTasks, uatItems, logs } = detail;
+  const allUsers = users.length > 0 ? users : workspaceUsers;
+  const pic = allUsers.find((u) => u.nik === ticket.executor_nik);
+  const activeUatItems = uatItems.filter((u) => u.uat_cycle === ticket.current_uat_cycle);
+
+  async function claimPicOnly() {
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ executor_nik: user?.nik, version: ticket.version }),
+      });
+      if (!res.ok) {
+        const j = await res.json();
+        notify(j.error || "Gagal mengambil PIC.");
+        return;
+      }
+      notify("PIC diisi. Status otomatis menjadi Dikerjakan.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function startWork() {
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "START_WORK", version: ticket.version }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal memulai pengerjaan.");
+        return;
+      }
+      notify("Status dipindahkan ke Dikerjakan.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function completeInternal() {
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "COMPLETE_INTERNAL", version: ticket.version }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal menyelesaikan tugas.");
+        return;
+      }
+      notify("Tugas internal selesai.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleAddTask(e: FormEvent) {
+    e.preventDefault();
+    if (!newTaskTitle.trim()) {
+      setNewTaskError("Harap isi teks reminder terlebih dahulu.");
+      newTaskInputRef.current?.focus();
+      return;
+    }
+    setNewTaskError("");
+    const res = await fetch(`/api/dto/tickets/${ticketId}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: newTaskTitle.trim() }),
+    });
+    if (res.ok) {
+      setNewTaskTitle("");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    }
+  }
+
+  async function handleDeleteTask(taskId: string) {
+    await fetch(`/api/dto/tickets/${ticketId}/tasks/${taskId}`, { method: "DELETE" });
+    await Promise.all([loadDetail(), reloadWorkspace()]);
+  }
+
+  function loadUatTemplate() {
+    const byFormType = getDefaultUatCriteriaForFormType(ticket.form_type);
+    const typeKey = ticket.work_type === "APLIKASI" ? "APLIKASI" : "VISUALISASI";
+    const template = byFormType.length > 0 ? byFormType : DEFAULT_UAT_TEMPLATES[typeKey];
+    setUatCriteria(template);
+    setNewUatCriterion("");
+  }
+
+  function handleAddUatCriterion() {
+    const lines = newUatCriterion
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+    setUatCriteria((prev) => [...prev, ...lines]);
+    setNewUatCriterion("");
+  }
+
+  function handleUpdateUatCriterion(index: number, value: string) {
+    setUatCriteria((prev) => prev.map((item, idx) => (idx === index ? value : item)));
+  }
+
+  function handleRemoveUatCriterion(index: number) {
+    setUatCriteria((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  async function handleSubmitUat(e: FormEvent) {
+    e.preventDefault();
+    const pendingLines = newUatCriterion
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const criteria = [...uatCriteria, ...pendingLines]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (criteria.length === 0) {
+      notify("Isi minimal 1 poin checklist UAT.");
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SUBMIT_UAT",
+          deliverable_url: uatOutputUrl.trim(),
+          query_doc_url: uatQueryUrl.trim(),
+          uat_criteria: criteria,
+          version: ticket.version,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal mengirim ke UAT.");
+        return;
+      }
+      setNewUatCriterion("");
+      notify("Berhasil dikirim ke Menunggu UAT!");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function approveUatByDto() {
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE_UAT", version: ticket.version }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal menyelesaikan UAT.");
+        return;
+      }
+      notify("UAT disetujui & tiket selesai!");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleChangePic(nextNik: string) {
+    setSavingPic(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          executor_nik: nextNik,
+          version: ticket.version,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal memperbarui PIC.");
+        return;
+      }
+      notify("PIC diperbarui.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setSavingPic(false);
+    }
+  }
+
+  async function completeUpdate() {
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "COMPLETE_UPDATE", version: ticket.version }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal menyelesaikan update.");
+        return;
+      }
+      notify("Update / Maintenance selesai.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function reopenToRevision() {
+    if (!reopenNote.trim()) {
+      notify("Isi catatan revisi terlebih dahulu.");
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "REOPEN_REVISION",
+          revision_note: reopenNote.trim(),
+          version: ticket.version,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        notify(j.error || "Gagal membuka kembali revisi.");
+        return;
+      }
+      setReopenNote("");
+      setShowReopenForm(false);
+      notify("Tiket dikembalikan ke status Revisi.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleSaveUpdateRecap(e: FormEvent) {
+    e.preventDefault();
+    if (!updateDesc.trim()) {
+      notify("Isi deskripsi update / maintenance terlebih dahulu.");
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, "0");
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dateStr = `${dd}/${mm}/${now.getFullYear()}`;
+
+      const res = await fetch("/api/dto/recap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_ticket_id: ticket.ticket_id,
+          period_month: updateMonth.trim(),
+          work_scope: ticket.work_scope || "TIM",
+          unit: ticket.unit,
+          work_type: "UPDATE / MAINTENANCE",
+          title: ticket.title,
+          description: updateDesc.trim(),
+          pillar: ticket.pillar || "DIGITAL",
+          platform: ticket.platform || (ticket.work_type === "APLIKASI" ? "WEB" : "SUPERSET"),
+          analytics_type: ticket.analytics_type || "DESCRIPTIVE",
+          query_doc_url: uatQueryUrl.trim(),
+          deliverable_url: uatOutputUrl.trim(),
+          executor_nik: ticket.executor_nik || user?.nik || "",
+          date_str: dateStr,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify(json.error || "Gagal mencatat update ke rekapan.");
+        return;
+      }
+
+      if (
+        uatOutputUrl.trim() !== ticket.deliverable_url ||
+        uatQueryUrl.trim() !== ticket.query_doc_url
+      ) {
+        await fetch(`/api/dto/tickets/${ticketId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            deliverable_url: uatOutputUrl.trim(),
+            query_doc_url: uatQueryUrl.trim(),
+            version: ticket.version,
+          }),
+        });
+      }
+
+      setUpdateDesc("");
+      setShowUpdateForm(false);
+      notify("Update / Maintenance berhasil dicatat ke Rekapan DTO.");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  const magicLink = buildUatLink(ticket, origin);
+  const waHref = buildWaUatUrl(ticket, origin);
+
+  async function copyUatLink() {
+    const ok = await copyToClipboard(magicLink);
+    if (!ok) {
+      notify("Gagal menyalin link. Salin manual dari address bar UAT.");
+      return;
+    }
+    setCopiedUat(true);
+    notify("Link UAT tersalin.");
+    setTimeout(() => setCopiedUat(false), 2000);
+  }
+
+  return (
+    <DtoShell user={user} tickets={tickets} breadcrumb={`${ticket.ticket_id}`}>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+              <Link href="/dto/requests" className="hover:text-[var(--text-main)]">
+                ← Request
+              </Link>
+              <span>•</span>
+              <span>{ticket.ticket_id}</span>
+              <span>•</span>
+              <span>{ticket.unit}</span>
+              <span>•</span>
+              <span>{ticket.work_type}</span>
+            </div>
+            <h1 className="text-2xl font-bold text-[var(--text-main)] mt-1">{ticket.title}</h1>
+            {!ticket.form_payload && ticket.description && (
+              <p className="text-sm text-[var(--text-muted)] mt-1">{ticket.description}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {ticket.status === "DONE" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUpdateForm((v) => !v);
+                    setShowReopenForm(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+                >
+                  <Wrench className="w-3.5 h-3.5" />
+                  Update / Maintenance
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReopenForm((v) => !v);
+                    setShowUpdateForm(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-rev-bg)] text-[var(--st-rev-text)] text-xs font-semibold hover:brightness-110"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Minta Revisi
+                </button>
+              </>
+            )}
+            <span
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
+                ticket.status === "DONE"
+                  ? "bg-[var(--st-done-bg)] text-[var(--st-done-text)]"
+                  : "bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[var(--accent-bright)]"
+              }`}
+            >
+              {STATUS_LABELS[ticket.status]}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div className="lg:col-span-2 space-y-6">
+            {(ticket.form_type || ticket.form_payload || ticket.attachment_url) && (() => {
+              const payload = (ticket.form_payload ?? {}) as Record<string, unknown>;
+              const priorityVal = String(payload.priority ?? "").trim();
+              const neededDateVal = String(payload.needed_date ?? "").trim();
+              const periodModeVal = String(payload.period_mode ?? "").trim();
+              const periodStartVal = String(payload.period_start ?? "").trim();
+              const periodEndVal = String(payload.period_end ?? "").trim();
+              const periodDisplay =
+                periodModeVal ||
+                (periodStartVal || periodEndVal
+                  ? `${periodStartVal || "..."} s/d ${periodEndVal || "..."}`
+                  : "");
+
+              const goalVal = String(payload.goal ?? "").trim();
+              const priorityReasonVal = String(payload.priority_reason ?? "").trim();
+              const detailNotesVal = String(payload.detail_notes ?? "").trim();
+
+              const dashboardRows = Array.isArray(payload.dashboard_rows)
+                ? (payload.dashboard_rows as Array<{ scope?: string; insight?: string }>)
+                : [];
+              const formFields = Array.isArray(payload.form_fields)
+                ? (payload.form_fields as Array<{
+                    name?: string;
+                    type?: string;
+                    required?: string;
+                    validation?: string;
+                    options?: string;
+                  }>)
+                : [];
+              const dataColumns = Array.isArray(payload.data_columns)
+                ? (payload.data_columns as Array<{ name?: string; note?: string }>)
+                : [];
+
+              const handledKeys = new Set([
+                "attachment_url",
+                "attachment_name",
+                "priority",
+                "needed_date",
+                "period_mode",
+                "period_start",
+                "period_end",
+                "goal",
+                "priority_reason",
+                "detail_notes",
+                "dashboard_rows",
+                "form_fields",
+                "data_columns",
+              ]);
+
+              const supportingEntries = Object.entries(payload).filter(
+                ([k, v]) =>
+                  !handledKeys.has(k) && v !== "" && v !== undefined && v !== null
+              );
+
+              const priorityBadgeClass =
+                priorityVal === "Tinggi"
+                  ? "bg-[#ffe4e6] border-[#fda4af] text-[#9f1239]"
+                  : priorityVal === "Sedang"
+                  ? "bg-[#fef3c7] border-[#fcd34d] text-[#92400e]"
+                  : "bg-[#e0f2fe] border-[#7dd3fc] text-[#0369a1]";
+
+              const itemListTitle =
+                dashboardRows.length > 0
+                  ? getFormPayloadLabel("dashboard_rows")
+                  : formFields.length > 0
+                  ? getFormPayloadLabel("form_fields")
+                  : getFormPayloadLabel("data_columns");
+
+              const totalItems =
+                dashboardRows.length || formFields.length || dataColumns.length;
+
+              return (
+                <section className="rounded-2xl overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-sm">
+                  {/* Bagian Atas: Hero Banner Biru Tua */}
+                  <div
+                    className="p-5 sm:p-6 space-y-4 text-white"
+                    style={{
+                      background: "linear-gradient(135deg, #1a3d63 0%, #0f2947 100%)",
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {ticket.form_type && (
+                        <span className="px-3 py-1 rounded-full bg-[#b3cfe5] text-[#0a1931] font-semibold">
+                          {ticket.form_type}
+                        </span>
+                      )}
+                      {priorityVal && (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-semibold ${priorityBadgeClass}`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                          Prioritas: {priorityVal}
+                        </span>
+                      )}
+                      {neededDateVal && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/10 text-[#e2eef8] font-medium">
+                          <Calendar className="w-3.5 h-3.5" />
+                          {neededDateVal}
+                        </span>
+                      )}
+                      {periodDisplay && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/10 text-[#e2eef8] font-medium">
+                          Periode: {periodDisplay}
+                        </span>
+                      )}
+                      {ticket.attachment_url && (
+                        <a
+                          href={ticket.attachment_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/15 text-[#b3cfe5] font-semibold hover:text-white hover:underline"
+                        >
+                          <Paperclip className="w-3.5 h-3.5" />
+                          {ticket.attachment_name || "Lihat Lampiran"}
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#9cc2e0]">
+                        Tujuan &amp; Keputusan Utama
+                      </p>
+                      <p className="text-lg sm:text-xl font-bold text-white leading-snug whitespace-pre-wrap">
+                        {goalVal || detailNotesVal || ticket.title}
+                      </p>
+                      {priorityReasonVal && (
+                        <p className="text-xs sm:text-sm text-[#cbdff0] leading-relaxed whitespace-pre-wrap">
+                          Urgensi: {priorityReasonVal}
+                        </p>
+                      )}
+                      {goalVal && detailNotesVal && (
+                        <p className="text-xs sm:text-sm text-[#cbdff0] leading-relaxed whitespace-pre-wrap pt-1">
+                          {detailNotesVal}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bagian Tengah: Strip Metadata dengan Pemisah Vertikal */}
+                  {supportingEntries.length > 0 && (
+                    <div className="bg-[var(--bg-surface-2)] border-b border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
+                      {supportingEntries.map(([k, v]) => (
+                        <div key={k} className="px-5 py-3.5 space-y-0.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-subtle)]">
+                            {getFormPayloadLabel(k)}
+                          </p>
+                          <p className="text-xs sm:text-sm font-bold text-[var(--text-main)] whitespace-pre-wrap">
+                            {Array.isArray(v)
+                              ? v
+                                  .map((item) =>
+                                    typeof item === "object" && item !== null
+                                      ? Object.values(item).filter(Boolean).join(" — ")
+                                      : String(item)
+                                  )
+                                  .join(", ")
+                              : String(v)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Bagian Bawah: Grid Kartu Bernomor 01, 02, ... */}
+                  {totalItems > 0 && (
+                    <div className="p-5 sm:p-6 space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-xs sm:text-sm font-bold text-[var(--text-main)]">
+                          {itemListTitle}
+                        </h2>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-surface-3)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-muted)]">
+                          {totalItems} item
+                        </span>
+                      </div>
+
+                      {dashboardRows.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {dashboardRows.map((row, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs sm:text-sm font-bold text-[var(--text-main)]">
+                                  {row.scope || "-"}
+                                </p>
+                                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-3)] text-[11px] font-mono font-semibold text-[var(--text-subtle)] shrink-0">
+                                  {String(idx + 1).padStart(2, "0")}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                                {row.insight || "-"}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {formFields.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {formFields.map((f, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs sm:text-sm font-bold text-[var(--text-main)]">
+                                  {f.name || "-"}
+                                </p>
+                                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-3)] text-[11px] font-mono font-semibold text-[var(--text-subtle)] shrink-0">
+                                  {String(idx + 1).padStart(2, "0")}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                                {[
+                                  f.type,
+                                  f.required ? `Wajib: ${f.required}` : "",
+                                  f.options,
+                                  f.validation,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" • ") || "-"}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {dataColumns.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {dataColumns.map((col, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs sm:text-sm font-bold text-[var(--text-main)]">
+                                  {col.name || "-"}
+                                </p>
+                                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-3)] text-[11px] font-mono font-semibold text-[var(--text-subtle)] shrink-0">
+                                  {String(idx + 1).padStart(2, "0")}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                                {col.note || "-"}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
+            {ticket.status === "SUBMITTED" && (
+              <section className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-sm font-bold text-[var(--text-main)]">
+                    {pic ? `Request ini milik ${pic.name}` : "Request belum memiliki PIC"}
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {pic
+                      ? "Status masih Request. Klik Mulai Kerjakan saat siap berpindah ke kolom Dikerjakan."
+                      : "Ambil PIC atau isi di panel kanan (status tetap Request sampai mulai dikerjakan)."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!ticket.executor_nik && (
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={claimPicOnly}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)]"
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      Ambil PIC
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={startWork}
+                    className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+                  >
+                    Mulai Kerjakan →
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {ticket.status === "DONE" && (showUpdateForm || showReopenForm) && (
+              <section className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl p-5 space-y-3">
+                {showUpdateForm && (
+                  <form onSubmit={handleSaveUpdateRecap} className="space-y-3">
+                    <p className="text-sm font-bold text-[var(--text-main)]">
+                      Update / Maintenance
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label htmlFor="update_month" className="block text-[11px] text-[var(--text-muted)] mb-1">
+                          Bulan Rekapan
+                        </label>
+                        <input
+                          id="update_month"
+                          value={updateMonth}
+                          onChange={(e) => setUpdateMonth(e.target.value)}
+                          className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="update_query_url" className="block text-[11px] text-[var(--text-muted)] mb-1">
+                          Link Query (jika berubah)
+                        </label>
+                        <input
+                          id="update_query_url"
+                          value={uatQueryUrl}
+                          onChange={(e) => setUatQueryUrl(e.target.value)}
+                          className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="update_output_url" className="block text-[11px] text-[var(--text-muted)] mb-1">
+                          Link Output (jika berubah)
+                        </label>
+                        <input
+                          id="update_output_url"
+                          value={uatOutputUrl}
+                          onChange={(e) => setUatOutputUrl(e.target.value)}
+                          className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                        />
+                      </div>
+                    </div>
+                    <textarea
+                      required
+                      rows={2}
+                      value={updateDesc}
+                      onChange={(e) => setUpdateDesc(e.target.value)}
+                      placeholder="Jelaskan update / maintenance yang dilakukan..."
+                      className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-main)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busyAction}
+                      className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+                    >
+                      Simpan Update ke Rekapan
+                    </button>
+                  </form>
+                )}
+
+                {showReopenForm && (
+                  <div className="space-y-2.5">
+                    <p className="text-sm font-bold text-[var(--text-main)]">Minta Revisi</p>
+                    <textarea
+                      rows={2}
+                      value={reopenNote}
+                      onChange={(e) => setReopenNote(e.target.value)}
+                      placeholder="Tuliskan catatan revisi..."
+                      className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-main)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={reopenToRevision}
+                      className="px-4 py-2 rounded-xl bg-[var(--st-rev-bg)] text-[var(--st-rev-text)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+                    >
+                      Kembalikan ke Status Revisi
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
+
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-[var(--bg-surface-3)] text-[var(--accent-bright)] inline-flex items-center justify-center shrink-0">
+                    <Lightbulb className="w-3.5 h-3.5" />
+                  </span>
+                  <h2 className="text-sm font-bold tracking-[-0.01em] text-[var(--text-main)]">
+                    Reminder Pengerjaan
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                    {workTasks.length} poin
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  {ticket.source_type === "INTERNAL_TASK" && ticket.status === "IN_PROGRESS" && (
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={completeInternal}
+                      className="px-3.5 py-1.5 rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-xs font-semibold text-[var(--st-done-text)]"
+                    >
+                      Tandai Selesai ✓
+                    </button>
+                  )}
+                  {ticket.source_type === "INTERNAL_TASK" && ticket.status === "REVISION" && (
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={completeUpdate}
+                      className="px-3.5 py-1.5 rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-xs font-semibold text-[var(--st-done-text)] hover:brightness-110"
+                    >
+                      Selesai (Update / Maintenance) ✓
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {workTasks.length === 0 ? (
+                <p className="py-2 text-xs text-[var(--text-muted)]">Belum ada reminder pengerjaan.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {workTasks.map((w, idx) => (
+                    <div
+                      key={w.task_id}
+                      className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 flex items-start justify-between gap-2.5"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-3)] text-[11px] font-mono font-semibold text-[var(--accent-bright)] shrink-0 mt-0.5">
+                          {String(idx + 1).padStart(2, "0")}
+                        </span>
+                        <p className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed">
+                          {w.title}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTask(w.task_id)}
+                        aria-label={`Hapus reminder ${w.title}`}
+                        className="min-w-7 min-h-7 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--text-danger)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleAddTask}
+                className="space-y-1.5 pt-2.5 border-t border-[var(--border-subtle)]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Plus className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
+                  <input
+                    ref={newTaskInputRef}
+                    type="text"
+                    aria-label="Tambah reminder pengerjaan"
+                    value={newTaskTitle}
+                    onChange={(e) => {
+                      setNewTaskTitle(e.target.value);
+                      if (newTaskError) setNewTaskError("");
+                    }}
+                    placeholder="Tambah catatan / reminder baru..."
+                    className="flex-1 bg-transparent text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] shrink-0"
+                  >
+                    Tambah
+                  </button>
+                </div>
+                {newTaskError && (
+                  <p role="alert" className="text-[11px] font-medium text-[var(--text-danger)] pl-6">
+                    {newTaskError}
+                  </p>
+                )}
+              </form>
+            </section>
+
+            {(ticket.status === "IN_PROGRESS" || ticket.status === "REVISION") &&
+              ticket.source_type === "UNIT_REQUEST" && (
+                <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[0_10px_28px_-14px_rgba(10,25,49,0.16)]">
+                  <div
+                    className="rounded-t-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 text-white"
+                    style={{
+                      background: "linear-gradient(135deg, #1a3d63 0%, #0f2947 100%)",
+                    }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-8 h-8 rounded-xl bg-white/10 text-white inline-flex items-center justify-center shrink-0">
+                        <Send className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm sm:text-base font-bold tracking-[-0.015em] text-white">
+                          Kirim ke Review UAT
+                        </h2>
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/15 border border-white/15 text-white">
+                          Siklus ke-{ticket.current_uat_cycle + 1}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={loadUatTemplate}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Muat template
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSubmitUat}>
+                    <div className="grid grid-cols-1 md:grid-cols-12 md:divide-x divide-[var(--border-subtle)]">
+                      {/* Kolom Kiri: Tautan Hasil */}
+                      <div className="md:col-span-5 p-5 bg-[var(--bg-surface-2)] space-y-4">
+                        <h3 className="text-xs sm:text-sm font-semibold tracking-[-0.01em] text-[var(--text-main)] pb-3 border-b border-[var(--border-subtle)]">
+                          Tautan Hasil
+                        </h3>
+
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="uat-qurl"
+                            className="block text-xs font-semibold text-[var(--text-main)]"
+                          >
+                            Query
+                          </label>
+                          <div className="flex items-center gap-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 focus-within:border-[var(--accent)] transition-colors">
+                            <Database className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
+                            <input
+                              id="uat-qurl"
+                              value={uatQueryUrl}
+                              onChange={(e) => setUatQueryUrl(e.target.value)}
+                              placeholder="https://herbariumm.netlify.app/..."
+                              className="flex-1 bg-transparent font-mono text-xs tracking-[-0.01em] text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="pt-4 border-t border-[var(--border-subtle)] space-y-1.5">
+                          <label
+                            htmlFor="uat-durl"
+                            className="block text-xs font-semibold text-[var(--text-main)]"
+                          >
+                            Output
+                          </label>
+                          <div className="flex items-center gap-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 focus-within:border-[var(--accent)] transition-colors">
+                            <ExternalLink className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
+                            <input
+                              id="uat-durl"
+                              value={uatOutputUrl}
+                              onChange={(e) => setUatOutputUrl(e.target.value)}
+                              placeholder="http://192.168.0.88:8088/superset/..."
+                              className="flex-1 bg-transparent font-mono text-xs tracking-[-0.01em] text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Kolom Kanan: Checklist Pemohon */}
+                      <div className="md:col-span-7 p-5 bg-[var(--bg-surface)] space-y-2 border-t md:border-t-0 border-[var(--border-subtle)]">
+                        <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
+                          <h3 className="text-xs sm:text-sm font-semibold tracking-[-0.01em] text-[var(--text-main)]">
+                            Checklist Pemohon
+                          </h3>
+                          <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                            {uatCriteria.length} poin
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-[var(--border-subtle)]">
+                          {uatCriteria.length === 0 ? (
+                            <p className="py-2.5 text-xs text-[var(--text-muted)]">
+                              Belum ada poin checklist UAT. Tambah di bawah atau klik Muat template.
+                            </p>
+                          ) : (
+                            uatCriteria.map((criterion, idx) => (
+                              <div
+                                key={idx}
+                                className="group flex items-center gap-2.5 py-2.5 px-1 rounded-lg transition-colors"
+                              >
+                                <CheckCircle2 className="w-4 h-4 text-[var(--accent-bright)] shrink-0" />
+                                <input
+                                  type="text"
+                                  aria-label={`Poin checklist UAT ${idx + 1}`}
+                                  value={criterion}
+                                  onChange={(e) => handleUpdateUatCriterion(idx, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") e.preventDefault();
+                                  }}
+                                  className="flex-1 bg-transparent text-xs sm:text-sm text-[var(--text-main)] rounded-md px-1 py-0.5 focus:outline-none focus:bg-[var(--bg-surface-2)] min-w-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveUatCriterion(idx)}
+                                  aria-label={`Hapus poin UAT ${idx + 1}`}
+                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--text-danger)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))
+                          )}
+
+                          <div className="flex items-center gap-2.5 pt-2.5 px-1">
+                            <Plus className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
+                            <input
+                              type="text"
+                              aria-label="Tambah poin checklist UAT"
+                              value={newUatCriterion}
+                              onChange={(e) => setNewUatCriterion(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleAddUatCriterion();
+                                }
+                              }}
+                              placeholder="Tambah poin checklist UAT baru (tekan Enter)..."
+                              className="flex-1 bg-transparent text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddUatCriterion}
+                              className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] shrink-0"
+                            >
+                              Tambah
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-b-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface-2)] border-t border-[var(--border-subtle)]">
+                      <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                        <span className="w-2 h-2 rounded-full bg-[var(--accent-bright)] shrink-0" />
+                        <span>{uatCriteria.length} poin uji siap dikirim</span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {ticket.status === "REVISION" && (
+                          <div className="relative" ref={uatMoreMenuRef}>
+                            <button
+                              type="button"
+                              aria-label="Opsi lainnya"
+                              aria-expanded={showUatMoreMenu}
+                              disabled={busyAction}
+                              onClick={() => setShowUatMoreMenu((v) => !v)}
+                              className="p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-main)] hover:border-[var(--accent)]"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                            {showUatMoreMenu && (
+                              <div className="absolute right-0 bottom-full mb-2 z-20 min-w-[220px] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-lg p-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busyAction}
+                                  onClick={() => {
+                                    setShowUatMoreMenu(false);
+                                    completeUpdate();
+                                  }}
+                                  className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-main)] hover:bg-[var(--st-done-bg)] hover:text-[var(--st-done-text)] transition-colors flex items-center justify-between gap-2"
+                                >
+                                  <span>Selesai (Update / Maintenance)</span>
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={busyAction}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 shadow-sm disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Kirim ke Review UAT
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </section>
+              )}
+
+            {activeUatItems.length > 0 && (
+              <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-3">
+                <h2 className="text-sm font-bold text-[var(--text-main)]">
+                  Status Checklist UAT (Siklus ke-{ticket.current_uat_cycle})
+                </h2>
+                <div className="space-y-2">
+                  {activeUatItems.map((u) => {
+                    const displayStatus =
+                      ticket.status === "UAT_REVIEW" && !u.checked_at ? "PENDING" : u.status;
+                    return (
+                      <div
+                        key={u.item_id}
+                        className="flex items-center justify-between gap-3 bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2 text-xs"
+                      >
+                        <span>
+                          {u.order_no}. {u.criterion}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-semibold ${
+                            displayStatus === "PASS"
+                              ? "bg-[var(--st-done-bg)] text-[var(--st-done-text)]"
+                              : displayStatus === "FAIL"
+                              ? "bg-[var(--st-rev-bg)] text-[var(--st-rev-text)]"
+                              : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {displayStatus}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+          </div>
+
+          <aside className="space-y-5">
+            {ticket.status === "UAT_REVIEW" && (
+              <section className="bg-[var(--st-uat-bg)] border border-[var(--st-uat-border)] rounded-2xl p-5 space-y-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[var(--st-uat-text)]">
+                    Menunggu Review UAT (Siklus ke-{ticket.current_uat_cycle})
+                  </h2>
+                  <p className="text-xs text-[var(--st-uat-text)]/85 mt-0.5">
+                    Kirimkan link UAT pribadi di bawah ini ke {ticket.requester_name} (
+                    {ticket.requester_wa || "No. WA kosong"}).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={copyUatLink}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)]"
+                  >
+                    {copiedUat ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--text-success)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedUat ? "Tersalin" : "Salin Link UAT"}
+                  </button>
+                  {waHref && (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Kirim WA UAT
+                    </a>
+                  )}
+                  <div className="relative ml-auto" ref={uatApproveMenuRef}>
+                    <button
+                      type="button"
+                      aria-label="Opsi UAT lainnya"
+                      aria-expanded={showUatApproveMenu}
+                      disabled={busyAction}
+                      onClick={() => setShowUatApproveMenu((v) => !v)}
+                      className="p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-main)] hover:border-[var(--accent)]"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                    {showUatApproveMenu && (
+                      <div className="absolute right-0 top-full mt-2 z-20 min-w-[190px] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-lg p-1.5">
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => {
+                            setShowUatApproveMenu(false);
+                            approveUatByDto();
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-[var(--text-main)] hover:bg-[var(--st-done-bg)] hover:text-[var(--st-done-text)] transition-colors flex items-center justify-between gap-2"
+                        >
+                          <span>Setujui &amp; Selesai</span>
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4">
+              <h2 className="text-sm font-bold text-[var(--text-main)]">PIC &amp; Info Pemohon</h2>
+
+              <div>
+                <label htmlFor="m-pic" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  PIC Tim DTO
+                </label>
+                <ModernSelect
+                  id="m-pic"
+                  disabled={savingPic}
+                  value={ticket.executor_nik}
+                  onChange={(val) => handleChangePic(val)}
+                  options={[
+                    { value: "", label: "-- Belum ditentukan --" },
+                    ...allUsers.map((u) => ({
+                      value: u.nik,
+                      label: `${u.name} (${u.nik})`,
+                    })),
+                  ]}
+                />
+              </div>
+
+              <div className="pt-3.5 border-t border-[var(--border-subtle)] text-xs space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-subtle)]">Pemohon</span>
+                  <strong className="text-[var(--text-main)] text-right">{ticket.requester_name}</strong>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-subtle)]">No. WhatsApp</span>
+                  <span className="font-mono font-medium text-[var(--text-main)] text-right">
+                    {ticket.requester_wa || "-"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-subtle)]">Riwayat</span>
+                  <span className="font-medium text-[var(--text-main)] text-right">
+                    Revisi: {ticket.revision_count}x • Siklus UAT: {ticket.current_uat_cycle}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[var(--accent-bright)]" />
+                <h2 className="text-sm font-bold text-[var(--text-main)]">Timeline Kegiatan</h2>
+              </div>
+
+              {Array.from(new Set(uatItems.map((u) => u.uat_cycle)))
+                .sort((a, b) => b - a)
+                .map((cycle) => {
+                  const items = uatItems.filter((u) => u.uat_cycle === cycle);
+                  const revLog = logs.find(
+                    (l) =>
+                      l.action === "UAT_REVISION" &&
+                      (l.note || "").length > 0 &&
+                      logs.some(
+                        (s) =>
+                          s.action === "SUBMIT_UAT" &&
+                          s.note.includes(`UAT ke-${cycle}`) &&
+                          s.created_at <= l.created_at
+                      )
+                  );
+                  const appLog = logs.find(
+                    (l) => l.action === "UAT_APPROVE" && l.note.includes(`UAT ke-${cycle}`)
+                  );
+                  return (
+                    <div
+                      key={cycle}
+                      className="rounded-xl bg-[var(--bg-surface-3)] border border-[var(--border-strong)] p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--text-main)]">
+                          Siklus UAT #{cycle}
+                        </span>
+                        {appLog ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--st-done-bg)] text-[var(--st-done-text)]">
+                            Disetujui
+                          </span>
+                        ) : revLog ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--st-rev-bg)] text-[var(--st-rev-text)]">
+                            Revisi
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--st-uat-bg)] text-[var(--st-uat-text)]">
+                            Menunggu / Aktif
+                          </span>
+                        )}
+                      </div>
+
+                      <ul className="space-y-2 text-xs">
+                        {items.map((u) => {
+                          const itemStatus =
+                            cycle === ticket.current_uat_cycle &&
+                            ticket.status === "UAT_REVIEW" &&
+                            !u.checked_at
+                              ? "PENDING"
+                              : u.status;
+                          return (
+                            <li key={u.item_id} className="space-y-0.5">
+                              <div className="flex items-center justify-between gap-2.5">
+                                <span className="text-[var(--text-main)]">
+                                  {u.order_no}. {u.criterion}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                                    itemStatus === "PASS"
+                                      ? "bg-[var(--st-done-bg)] text-[var(--st-done-text)]"
+                                      : itemStatus === "FAIL"
+                                      ? "bg-[var(--st-rev-bg)] text-[var(--st-rev-text)]"
+                                      : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                                  }`}
+                                >
+                                  {itemStatus}
+                                </span>
+                              </div>
+                              {u.reviewer_note && (
+                                <p className="text-[11px] text-[var(--text-danger)] pl-3">
+                                  Catatan: {u.reviewer_note}
+                                </p>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+
+                      {revLog && (
+                        <div className="pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-danger)]">
+                          <strong>Catatan Revisi:</strong> {revLog.note}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+              {logs.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas tercatat.</p>
+              ) : (
+                <ol className="relative border-l border-[var(--border-strong)] ml-2 space-y-3.5 pl-4">
+                  {[...logs].reverse().map((l) => (
+                    <li key={l.log_id} className="relative text-xs">
+                      <span className="w-2 h-2 rounded-full bg-[var(--accent-bright)] absolute -left-[21px] top-1.5" />
+                      <p className="font-semibold text-[var(--text-main)]">{l.actor_name}</p>
+                      <p className="text-[var(--text-muted)]">{l.note || l.action}</p>
+                      <p className="text-[10px] text-[var(--text-subtle)] mt-0.5">
+                        {new Date(l.created_at).toLocaleString("id-ID")}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </aside>
+        </div>
+      </div>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+    </DtoShell>
+  );
+}

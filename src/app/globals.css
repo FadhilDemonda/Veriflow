@@ -1,0 +1,368 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #050507;
+  --bg-gradient:
+    radial-gradient(ellipse 65% 55% at 0% 0%, rgba(26, 61, 99, 0.42) 0%, rgba(10, 25, 49, 0.16) 45%, transparent 75%),
+    radial-gradient(ellipse 50% 45% at 100% 100%, rgba(74, 127, 167, 0.14) 0%, transparent 70%);
+  --bg-sidebar: #0a1931;
+  --sb-bg: linear-gradient(180deg, #0a1931 0%, #132c4d 100%);
+  --sb-border: rgba(179, 207, 229, 0.16);
+  --sb-text: #f6fafd;
+  --sb-muted: #b3cfe5;
+  --sb-subtle: #7ba3c4;
+  --sb-hover: rgba(179, 207, 229, 0.12);
+  --sb-input-bg: rgba(255, 255, 255, 0.08);
+  --sb-active-bg: #4a7fa7;
+  --sb-active-text: #ffffff;
+  --sb-icon: #7cb4dc;
+  --bg-surface: #111116;
+  --bg-surface-2: #18181f;
+  --bg-surface-3: #1e1e27;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text-main: #f4f4f6;
+  --text-muted: #a1a1aa;
+  --text-subtle: #8b8b96;
+  --accent: #4a7fa7;
+  --accent-bright: #7cb4dc;
+  --accent-ink: #ffffff;
+  --notch-bg: #050507;
+
+  --st-req-bg: #1e1b4b;
+  --st-req-border: #6366f1;
+  --st-req-text: #e0e7ff;
+  --st-req-dot: #818cf8;
+
+  --st-prog-bg: #0c2a4a;
+  --st-prog-border: #0284c7;
+  --st-prog-text: #bae6fd;
+  --st-prog-dot: #38bdf8;
+
+  --st-rev-bg: #3b0a1a;
+  --st-rev-border: #e11d48;
+  --st-rev-text: #fecdd3;
+  --st-rev-dot: #fb7185;
+
+  --st-uat-bg: #332104;
+  --st-uat-border: #d97706;
+  --st-uat-text: #fde68a;
+  --st-uat-dot: #fbbf24;
+
+  --st-done-bg: #052e20;
+  --st-done-border: #059669;
+  --st-done-text: #a7f3d0;
+  --st-done-dot: #34d399;
+
+  --kb-req-bg: #1e131b;
+  --kb-req-border: #3d2136;
+  --kb-req-dot: #f472b6;
+
+  --kb-prog-bg: #101d24;
+  --kb-prog-border: #1e3a47;
+  --kb-prog-dot: #22d3ee;
+
+  --kb-uat-bg: #1f1710;
+  --kb-uat-border: #3d2c1d;
+  --kb-uat-dot: #fb923c;
+
+  --kb-rev-bg: #211115;
+  --kb-rev-border: #421d26;
+  --kb-rev-dot: #fb7185;
+
+  --kb-done-bg: #171426;
+  --kb-done-border: #2e264d;
+  --kb-done-dot: #a78bfa;
+
+  --text-success: #6ee7b7;
+  --text-danger: #fda4af;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f6fafd;
+  --bg-gradient:
+    radial-gradient(ellipse 70% 60% at 0% 0%, rgba(74, 127, 167, 0.34) 0%, rgba(179, 207, 229, 0.32) 38%, rgba(246, 250, 253, 0) 74%),
+    radial-gradient(ellipse 55% 50% at 100% 100%, rgba(179, 207, 229, 0.28) 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(135deg, #f0f6fc 0%, #f8fbfe 55%, #ffffff 100%);
+  --bg-sidebar: #0a1931;
+  --sb-bg: linear-gradient(180deg, #0a1931 0%, #132c4d 100%);
+  --sb-border: rgba(179, 207, 229, 0.18);
+  --sb-text: #f6fafd;
+  --sb-muted: #b3cfe5;
+  --sb-subtle: #7ba3c4;
+  --sb-hover: rgba(179, 207, 229, 0.12);
+  --sb-input-bg: rgba(255, 255, 255, 0.08);
+  --sb-active-bg: #f6fafd;
+  --sb-active-text: #0a1931;
+  --sb-icon: #b3cfe5;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #f6fafd;
+  --bg-surface-3: #edf4fb;
+  --border-subtle: #c9ddf0;
+  --border-strong: #b3cfe5;
+  --text-main: #0a1931;
+  --text-muted: #1a3d63;
+  --text-subtle: #4a7fa7;
+  --accent: #1a3d63;
+  --accent-bright: #4a7fa7;
+  --accent-ink: #f6fafd;
+  --notch-bg: #eef5fc;
+
+  --st-req-bg: #eef2ff;
+  --st-req-border: #a5b4fc;
+  --st-req-text: #3730a3;
+  --st-req-dot: #4f46e5;
+
+  --st-prog-bg: #e0f2fe;
+  --st-prog-border: #7dd3fc;
+  --st-prog-text: #0369a1;
+  --st-prog-dot: #0284c7;
+
+  --st-rev-bg: #ffe4e6;
+  --st-rev-border: #fda4af;
+  --st-rev-text: #9f1239;
+  --st-rev-dot: #e11d48;
+
+  --st-uat-bg: #fef3c7;
+  --st-uat-border: #fcd34d;
+  --st-uat-text: #92400e;
+  --st-uat-dot: #d97706;
+
+  --st-done-bg: #d1fae5;
+  --st-done-border: #6ee7b7;
+  --st-done-text: #065f46;
+  --st-done-dot: #059669;
+
+  --kb-req-bg: #fce7f6;
+  --kb-req-border: #f8ccf0;
+  --kb-req-dot: #ec4899;
+
+  --kb-prog-bg: #d9f3fd;
+  --kb-prog-border: #b3e5fc;
+  --kb-prog-dot: #06b6d4;
+
+  --kb-uat-bg: #fde8d3;
+  --kb-uat-border: #fbd4ad;
+  --kb-uat-dot: #f97316;
+
+  --kb-rev-bg: #ffe4e6;
+  --kb-rev-border: #fecdd3;
+  --kb-rev-dot: #e11d48;
+
+  --kb-done-bg: #e3deff;
+  --kb-done-border: #cbc2ff;
+  --kb-done-dot: #7c3aed;
+
+  --text-success: #047857;
+  --text-danger: #be123c;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  caret-color: var(--accent-bright);
+  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: rgba(59, 130, 246, 0.28);
+  color: var(--text-main);
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.grid-canvas {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--bg-canvas);
+}
+
+.grid-canvas::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--bg-canvas);
+  background-image: var(--bg-gradient);
+  pointer-events: none;
+}
+
+/* Ticket Stub Card (Notch + Perforation) */
+.ticket-card {
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  box-shadow: 0 1px 3px rgba(10, 25, 49, 0.08);
+  transition: transform 170ms var(--ease-out), border-color 170ms var(--ease-out), box-shadow 170ms var(--ease-out);
+}
+
+.ticket-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(10, 25, 49, 0.14);
+}
+
+.ticket-perforation {
+  position: relative;
+  border-top: 1.5px dashed var(--border-subtle);
+  margin: 0 -18px;
+  padding: 14px 18px 0;
+}
+
+.ticket-perforation::before,
+.ticket-perforation::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--notch-bg);
+  border: 1px solid var(--ticket-border, var(--border-subtle));
+}
+
+.ticket-perforation::before {
+  left: -9px;
+  border-left-color: transparent;
+  border-top-color: transparent;
+  transform: rotate(-45deg);
+}
+
+.ticket-perforation::after {
+  right: -9px;
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  transform: rotate(-45deg);
+}
+
+.t-request,
+.t-progress,
+.t-revision,
+.t-uat,
+.t-done {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  --ticket-border: var(--border-subtle);
+}
+
+.t-request:hover {
+  border-color: var(--st-req-border);
+}
+
+.t-progress:hover {
+  border-color: var(--st-prog-border);
+}
+
+.t-revision:hover {
+  border-color: var(--st-rev-border);
+}
+
+.t-uat:hover {
+  border-color: var(--st-uat-border);
+}
+
+.t-done:hover {
+  border-color: var(--st-done-border);
+}
+
+.progress-fill {
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-out);
+}
+
+/* Modern Select Dropdown */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 0.95rem 0.95rem;
+  padding-right: 2.25rem !important;
+  cursor: pointer;
+  transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+
+[data-theme="light"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+select:hover {
+  border-color: var(--border-strong);
+}
+
+select option {
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+  padding: 0.5rem;
+}
+
+/* Themed Scrollbar / Slider */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--bg-surface);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-surface);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+  border: 2px solid var(--bg-surface);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  .ticket-card,
+  .progress-fill {
+    transition: none;
+  }
+  .ticket-card:hover {
+    transform: none;
+  }
+}

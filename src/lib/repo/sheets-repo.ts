@@ -1,0 +1,611 @@
+import crypto from "crypto";
+import { getDefaultWorkTasksForFormType } from "../form-templates";
+import type {
+  DtoUser,
+  PublicDtoUser,
+  RecapEntry,
+  Ticket,
+  TicketDetail,
+  TicketLog,
+  TicketStatus,
+  TicketSummary,
+  UatItem,
+  UatItemStatus,
+  WorkTask,
+} from "@/types/domain";
+import {
+  appendTabRow,
+  deleteTabRow,
+  readTabRows,
+  updateTabRow,
+} from "./sheets-client";
+import {
+  ConflictError,
+  type CreateRecapInput,
+  type CreateTicketInput,
+  type DataRepository,
+  type UpdateRecapInput,
+  type UpdateTicketInput,
+  type UpdateUserInput,
+} from "./types";
+
+function toBool(v: string): boolean {
+  return String(v).toLowerCase() === "true" || v === "1";
+}
+
+function toNum(v: string, fallback = 0): number {
+  const n = Number.parseInt(String(v ?? ""), 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function mapUser(r: Record<string, string>): DtoUser {
+  return {
+    nik: r.nik ?? "",
+    name: r.name ?? "",
+    full_name: r.full_name ?? "",
+    focus: r.focus ?? "",
+    role:
+      r.role === "ADMIN" || r.role === "KOORDINATOR" || r.role === "MANAJER"
+        ? r.role
+        : "EXECUTOR",
+    password_hash: r.password_hash ?? "",
+    is_active: toBool(r.is_active || "true"),
+    created_at: r.created_at ?? "",
+  };
+}
+
+function stripPassword(u: DtoUser): PublicDtoUser {
+  const { password_hash: _pw, ...rest } = u;
+  return rest;
+}
+
+function mapTicket(r: Record<string, string>): Ticket {
+  return {
+    ticket_id: r.ticket_id ?? "",
+    source_type: r.source_type === "INTERNAL_TASK" ? "INTERNAL_TASK" : "UNIT_REQUEST",
+    period_month: r.period_month ?? "",
+    work_scope: r.work_scope ?? "",
+    unit: r.unit ?? "",
+    work_type: r.work_type ?? "VISUALISASI",
+    title: r.title ?? "",
+    description: r.description ?? "",
+    pillar: r.pillar ?? "",
+    platform: r.platform ?? "",
+    analytics_type: r.analytics_type ?? "",
+    query_doc_url: r.query_doc_url ?? "",
+    deliverable_url: r.deliverable_url ?? "",
+    requester_name: r.requester_name ?? "",
+    requester_wa: r.requester_wa ?? "",
+    executor_nik: r.executor_nik ?? "",
+    date_str: r.date_str ?? "",
+    status: (r.status as TicketStatus) || "SUBMITTED",
+    uat_token: r.uat_token ?? "",
+    revision_count: toNum(r.revision_count, 0),
+    current_uat_cycle: toNum(r.current_uat_cycle, 0),
+    created_at: r.created_at ?? r.updated_at ?? "",
+    updated_at: r.updated_at ?? "",
+    version: toNum(r.version, 1),
+    form_type: r.form_type ?? "",
+    form_payload: r.form_payload_json ? safeJsonParse(r.form_payload_json) : undefined,
+    attachment_url: r.attachment_url ?? "",
+    attachment_name: r.attachment_name ?? "",
+  };
+}
+
+function safeJsonParse(raw: string): Record<string, unknown> | undefined {
+  try {
+    const val = JSON.parse(raw);
+    return typeof val === "object" && val !== null ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function ticketToRecord(t: Ticket): Record<string, string> {
+  return {
+    ticket_id: t.ticket_id,
+    source_type: t.source_type,
+    period_month: t.period_month,
+    work_scope: t.work_scope,
+    unit: t.unit,
+    work_type: t.work_type,
+    title: t.title,
+    description: t.description,
+    pillar: t.pillar,
+    platform: t.platform,
+    analytics_type: t.analytics_type,
+    query_doc_url: t.query_doc_url,
+    deliverable_url: t.deliverable_url,
+    requester_name: t.requester_name,
+    requester_wa: t.requester_wa,
+    executor_nik: t.executor_nik,
+    date_str: t.date_str,
+    status: t.status,
+    uat_token: t.uat_token,
+    revision_count: String(t.revision_count),
+    current_uat_cycle: String(t.current_uat_cycle),
+    created_at: t.created_at ?? "",
+    updated_at: t.updated_at,
+    version: String(t.version),
+    form_type: t.form_type ?? "",
+    form_payload_json: t.form_payload ? JSON.stringify(t.form_payload) : "",
+    attachment_url: t.attachment_url ?? "",
+    attachment_name: t.attachment_name ?? "",
+  };
+}
+
+function mapRecapEntry(r: Record<string, string>): RecapEntry {
+  return {
+    recap_id: r.recap_id ?? "",
+    source_ticket_id: r.source_ticket_id ?? "",
+    period_month: r.period_month ?? "",
+    work_scope: r.work_scope ?? "",
+    unit: r.unit ?? "",
+    work_type: r.work_type ?? "",
+    title: r.title ?? "",
+    description: r.description ?? "",
+    pillar: r.pillar ?? "",
+    platform: r.platform ?? "",
+    analytics_type: r.analytics_type ?? "",
+    query_doc_url: r.query_doc_url ?? "",
+    deliverable_url: r.deliverable_url ?? "",
+    executor_nik: r.executor_nik ?? "",
+    date_str: r.date_str ?? "",
+    created_at: r.created_at ?? "",
+    updated_at: r.updated_at ?? "",
+  };
+}
+
+function recapToRecord(e: RecapEntry): Record<string, string> {
+  return {
+    recap_id: e.recap_id,
+    source_ticket_id: e.source_ticket_id ?? "",
+    period_month: e.period_month,
+    work_scope: e.work_scope,
+    unit: e.unit,
+    work_type: e.work_type,
+    title: e.title,
+    description: e.description,
+    pillar: e.pillar,
+    platform: e.platform,
+    analytics_type: e.analytics_type,
+    query_doc_url: e.query_doc_url,
+    deliverable_url: e.deliverable_url,
+    executor_nik: e.executor_nik,
+    date_str: e.date_str,
+    created_at: e.created_at,
+    updated_at: e.updated_at,
+  };
+}
+
+function mapWorkTask(r: Record<string, string>): WorkTask {
+  return {
+    task_id: r.task_id ?? "",
+    ticket_id: r.ticket_id ?? "",
+    title: r.title ?? "",
+    is_done: toBool(r.is_done),
+    created_by_nik: r.created_by_nik ?? "",
+    created_at: r.created_at ?? "",
+  };
+}
+
+function mapUatItem(r: Record<string, string>): UatItem {
+  return {
+    item_id: r.item_id ?? "",
+    ticket_id: r.ticket_id ?? "",
+    uat_cycle: toNum(r.uat_cycle, 1),
+    order_no: toNum(r.order_no, 1),
+    criterion: r.criterion ?? "",
+    status: (r.status as UatItemStatus) || "PENDING",
+    reviewer_note: r.reviewer_note ?? "",
+    checked_at: r.checked_at ?? "",
+  };
+}
+
+function mapLog(r: Record<string, string>): TicketLog {
+  return {
+    log_id: r.log_id ?? "",
+    ticket_id: r.ticket_id ?? "",
+    actor_name: r.actor_name ?? "",
+    action: r.action ?? "",
+    from_status: r.from_status ?? "",
+    to_status: r.to_status ?? "",
+    note: r.note ?? "",
+    created_at: r.created_at ?? "",
+  };
+}
+
+export class GoogleSheetsRepository implements DataRepository {
+  async listUsers(): Promise<PublicDtoUser[]> {
+    const { rows } = await readTabRows("users");
+    return rows
+      .map((r) => mapUser(r.data))
+      .filter((u) => u.is_active)
+      .map(stripPassword);
+  }
+
+  async findUserByNik(nik: string): Promise<DtoUser | null> {
+    const { rows } = await readTabRows("users");
+    const match = rows
+      .map((r) => mapUser(r.data))
+      .find((u) => u.nik === nik.trim() && u.is_active);
+    return match ?? null;
+  }
+
+  async createUser(user: DtoUser): Promise<PublicDtoUser> {
+    const { headers, rows } = await readTabRows("users");
+    const existing = rows.find((r) => r.data.nik === user.nik);
+    const rec: Record<string, string> = {
+      nik: user.nik,
+      name: user.name,
+      full_name: user.full_name,
+      focus: user.focus,
+      role: user.role,
+      password_hash: user.password_hash,
+      is_active: String(user.is_active),
+      created_at: user.created_at,
+    };
+    if (existing) {
+      await updateTabRow("users", existing.rowNumber, headers, rec);
+    } else {
+      await appendTabRow("users", rec);
+    }
+    return stripPassword(user);
+  }
+
+  async listAllUsers(): Promise<PublicDtoUser[]> {
+    const { rows } = await readTabRows("users");
+    return rows.map((r) => stripPassword(mapUser(r.data)));
+  }
+
+  async updateUser(nik: string, patch: UpdateUserInput): Promise<PublicDtoUser | null> {
+    const { headers, rows } = await readTabRows("users");
+    const row = rows.find((r) => r.data.nik === nik);
+    if (!row) return null;
+    const cur = mapUser(row.data);
+    const next: DtoUser = {
+      ...cur,
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim().toUpperCase() : cur.name,
+      full_name: patch.full_name !== undefined ? patch.full_name.trim() : cur.full_name,
+      focus: patch.focus !== undefined ? patch.focus.trim() : cur.focus,
+    };
+    await updateTabRow("users", row.rowNumber, headers, {
+      nik: next.nik,
+      name: next.name,
+      full_name: next.full_name,
+      focus: next.focus,
+      role: next.role,
+      password_hash: next.password_hash,
+      is_active: String(next.is_active),
+      created_at: next.created_at,
+    });
+    return stripPassword(next);
+  }
+
+  async deleteUser(nik: string): Promise<boolean> {
+    const { rows } = await readTabRows("users");
+    const row = rows.find((r) => r.data.nik === nik);
+    if (!row) return false;
+    await deleteTabRow("users", row.rowNumber);
+    return true;
+  }
+
+  async listTickets(): Promise<TicketSummary[]> {
+    const [{ rows: ticketRows }, { rows: taskRows }, { rows: uatRows }] = await Promise.all([
+      readTabRows("tickets"),
+      readTabRows("work_tasks"),
+      readTabRows("uat_items"),
+    ]);
+
+    const tickets = ticketRows.map((r) => mapTicket(r.data)).reverse();
+    const tasks = taskRows.map((r) => mapWorkTask(r.data));
+    const uatItems = uatRows.map((r) => mapUatItem(r.data));
+
+    return tickets.map((t) => {
+      const tTasks = tasks.filter((w) => w.ticket_id === t.ticket_id);
+      const tUat = uatItems.filter(
+        (u) => u.ticket_id === t.ticket_id && u.uat_cycle === t.current_uat_cycle
+      );
+      return {
+        ...t,
+        work_task_total: tTasks.length,
+        work_task_done: tTasks.filter((w) => w.is_done).length,
+        uat_total: tUat.length,
+        uat_pass: tUat.filter((u) => u.status === "PASS").length,
+        uat_fail: tUat.filter((u) => u.status === "FAIL").length,
+      };
+    });
+  }
+
+  async getTicketDetail(ticketId: string): Promise<TicketDetail | null> {
+    const [{ rows: ticketRows }, { rows: taskRows }, { rows: uatRows }, { rows: logRows }] =
+      await Promise.all([
+        readTabRows("tickets"),
+        readTabRows("work_tasks"),
+        readTabRows("uat_items"),
+        readTabRows("ticket_logs"),
+      ]);
+
+    const found = ticketRows.find((r) => r.data.ticket_id === ticketId);
+    if (!found) return null;
+
+    return {
+      ticket: mapTicket(found.data),
+      workTasks: taskRows.map((r) => mapWorkTask(r.data)).filter((w) => w.ticket_id === ticketId),
+      uatItems: uatRows
+        .map((r) => mapUatItem(r.data))
+        .filter((u) => u.ticket_id === ticketId)
+        .sort((a, b) => a.uat_cycle - b.uat_cycle || a.order_no - b.order_no),
+      logs: logRows
+        .map((r) => mapLog(r.data))
+        .filter((l) => l.ticket_id === ticketId)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    };
+  }
+
+  async createTicket(input: CreateTicketInput): Promise<Ticket> {
+    const { rows } = await readTabRows("tickets");
+    const prefix = input.source_type === "INTERNAL_TASK" ? "DTO" : "REQ";
+    let maxNum = input.source_type === "INTERNAL_TASK" ? 0 : 0;
+    for (const r of rows) {
+      const id = r.data.ticket_id ?? "";
+      if (id.startsWith(`${prefix}-`)) {
+        const n = Number.parseInt(id.slice(prefix.length + 1), 10);
+        if (Number.isFinite(n) && n > maxNum) maxNum = n;
+      }
+    }
+    const ticketId = `${prefix}-${String(maxNum + 1).padStart(3, "0")}`;
+    const now = new Date().toISOString();
+
+    const ticket: Ticket = {
+      ticket_id: ticketId,
+      source_type: input.source_type,
+      period_month: input.period_month ?? "",
+      work_scope: input.work_scope ?? "",
+      unit: input.unit.trim().toUpperCase(),
+      work_type: input.work_type.trim().toUpperCase(),
+      title: input.title.trim().toUpperCase(),
+      description: input.description.trim(),
+      pillar: input.pillar ?? "",
+      platform: input.platform ?? "",
+      analytics_type: input.analytics_type ?? "",
+      query_doc_url: input.query_doc_url ?? "",
+      deliverable_url: input.deliverable_url ?? "",
+      requester_name: input.requester_name.trim(),
+      requester_wa: input.requester_wa.trim(),
+      executor_nik: input.executor_nik ?? "",
+      date_str: input.date_str ?? "",
+      status: input.status ?? "SUBMITTED",
+      uat_token: crypto.randomBytes(16).toString("hex"),
+      revision_count: 0,
+      current_uat_cycle: 0,
+      created_at: now,
+      updated_at: now,
+      version: 1,
+      form_type: input.form_type ?? "",
+      form_payload: input.form_payload ?? undefined,
+      attachment_url: input.attachment_url ?? "",
+      attachment_name: input.attachment_name ?? "",
+    };
+
+    await appendTabRow("tickets", ticketToRecord(ticket));
+    const defaultTasks = getDefaultWorkTasksForFormType(ticket.form_type);
+    for (const taskTitle of defaultTasks) {
+      await appendTabRow("work_tasks", {
+        task_id: `WT-${crypto.randomBytes(4).toString("hex")}`,
+        ticket_id: ticket.ticket_id,
+        title: taskTitle,
+        is_done: "false",
+        created_by_nik: ticket.executor_nik || "SYSTEM",
+        created_at: now,
+      });
+    }
+    return ticket;
+  }
+
+  async updateTicket(
+    ticketId: string,
+    patch: UpdateTicketInput,
+    expectedVersion?: number
+  ): Promise<Ticket> {
+    const { headers, rows } = await readTabRows("tickets");
+    const row = rows.find((r) => r.data.ticket_id === ticketId);
+    if (!row) throw new Error(`Tiket ${ticketId} tidak ditemukan.`);
+
+    const current = mapTicket(row.data);
+    if (expectedVersion !== undefined && current.version !== expectedVersion) {
+      throw new ConflictError();
+    }
+
+    const updated: Ticket = {
+      ...current,
+      ...patch,
+      updated_at: new Date().toISOString(),
+      version: current.version + 1,
+    };
+
+    await updateTabRow("tickets", row.rowNumber, headers, ticketToRecord(updated));
+    return updated;
+  }
+
+  async addWorkTask(ticketId: string, title: string, createdByNik: string): Promise<WorkTask> {
+    const task: WorkTask = {
+      task_id: `WT-${crypto.randomBytes(4).toString("hex")}`,
+      ticket_id: ticketId,
+      title: title.trim(),
+      is_done: false,
+      created_by_nik: createdByNik,
+      created_at: new Date().toISOString(),
+    };
+    await appendTabRow("work_tasks", {
+      task_id: task.task_id,
+      ticket_id: task.ticket_id,
+      title: task.title,
+      is_done: String(task.is_done),
+      created_by_nik: task.created_by_nik,
+      created_at: task.created_at,
+    });
+    return task;
+  }
+
+  async toggleWorkTask(ticketId: string, taskId: string): Promise<WorkTask | null> {
+    const { headers, rows } = await readTabRows("work_tasks");
+    const row = rows.find((r) => r.data.ticket_id === ticketId && r.data.task_id === taskId);
+    if (!row) return null;
+    const task = mapWorkTask(row.data);
+    task.is_done = !task.is_done;
+    await updateTabRow("work_tasks", row.rowNumber, headers, {
+      ...row.data,
+      is_done: String(task.is_done),
+    });
+    return task;
+  }
+
+  async deleteWorkTask(ticketId: string, taskId: string): Promise<boolean> {
+    const { rows } = await readTabRows("work_tasks");
+    const row = rows.find((r) => r.data.ticket_id === ticketId && r.data.task_id === taskId);
+    if (!row) return false;
+    await deleteTabRow("work_tasks", row.rowNumber);
+    return true;
+  }
+
+  async replaceCycleUatItems(
+    ticketId: string,
+    cycle: number,
+    criteria: string[]
+  ): Promise<UatItem[]> {
+    const created: UatItem[] = [];
+    for (let i = 0; i < criteria.length; i++) {
+      const item: UatItem = {
+        item_id: `UAT-${crypto.randomBytes(4).toString("hex")}`,
+        ticket_id: ticketId,
+        uat_cycle: cycle,
+        order_no: i + 1,
+        criterion: criteria[i].trim(),
+        status: "PASS",
+        reviewer_note: "",
+        checked_at: "",
+      };
+      await appendTabRow("uat_items", {
+        item_id: item.item_id,
+        ticket_id: item.ticket_id,
+        uat_cycle: String(item.uat_cycle),
+        order_no: String(item.order_no),
+        criterion: item.criterion,
+        status: item.status,
+        reviewer_note: item.reviewer_note,
+        checked_at: item.checked_at,
+      });
+      created.push(item);
+    }
+    return created;
+  }
+
+  async updateUatItem(
+    ticketId: string,
+    itemId: string,
+    status: UatItemStatus,
+    reviewerNote: string
+  ): Promise<UatItem | null> {
+    const { headers, rows } = await readTabRows("uat_items");
+    const row = rows.find((r) => r.data.ticket_id === ticketId && r.data.item_id === itemId);
+    if (!row) return null;
+    const item = mapUatItem(row.data);
+    item.status = status;
+    item.reviewer_note = reviewerNote.trim();
+    item.checked_at = new Date().toISOString();
+
+    await updateTabRow("uat_items", row.rowNumber, headers, {
+      ...row.data,
+      status: item.status,
+      reviewer_note: item.reviewer_note,
+      checked_at: item.checked_at,
+    });
+    return item;
+  }
+
+  async appendLog(entry: Omit<TicketLog, "log_id" | "created_at">): Promise<TicketLog> {
+    const log: TicketLog = {
+      ...entry,
+      log_id: `LOG-${crypto.randomBytes(4).toString("hex")}`,
+      created_at: new Date().toISOString(),
+    };
+    await appendTabRow("ticket_logs", {
+      log_id: log.log_id,
+      ticket_id: log.ticket_id,
+      actor_name: log.actor_name,
+      action: log.action,
+      from_status: log.from_status,
+      to_status: log.to_status,
+      note: log.note,
+      created_at: log.created_at,
+    });
+    return log;
+  }
+
+  async listRecapEntries(): Promise<RecapEntry[]> {
+    try {
+      const { rows } = await readTabRows("recap_entries");
+      return rows
+        .map((r) => mapRecapEntry(r.data))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    } catch {
+      return [];
+    }
+  }
+
+  async createRecapEntry(input: CreateRecapInput): Promise<RecapEntry> {
+    const now = new Date().toISOString();
+    const entry: RecapEntry = {
+      recap_id: `RCP-${crypto.randomBytes(4).toString("hex")}`,
+      source_ticket_id: input.source_ticket_id ?? "",
+      period_month: input.period_month.trim(),
+      work_scope: input.work_scope.trim(),
+      unit: input.unit.trim().toUpperCase(),
+      work_type: input.work_type.trim().toUpperCase(),
+      title: input.title.trim().toUpperCase(),
+      description: input.description.trim(),
+      pillar: input.pillar.trim(),
+      platform: input.platform.trim(),
+      analytics_type: input.analytics_type.trim(),
+      query_doc_url: input.query_doc_url.trim(),
+      deliverable_url: input.deliverable_url.trim(),
+      executor_nik: input.executor_nik.trim(),
+      date_str: input.date_str.trim(),
+      created_at: now,
+      updated_at: now,
+    };
+    await appendTabRow("recap_entries", recapToRecord(entry));
+    return entry;
+  }
+
+  async updateRecapEntry(
+    recapId: string,
+    patch: UpdateRecapInput
+  ): Promise<RecapEntry | null> {
+    const { headers, rows } = await readTabRows("recap_entries");
+    const row = rows.find((r) => r.data.recap_id === recapId);
+    if (!row) return null;
+    const cur = mapRecapEntry(row.data);
+    const next: RecapEntry = {
+      ...cur,
+      ...patch,
+      unit: patch.unit !== undefined ? patch.unit.trim().toUpperCase() : cur.unit,
+      work_type:
+        patch.work_type !== undefined ? patch.work_type.trim().toUpperCase() : cur.work_type,
+      title: patch.title !== undefined ? patch.title.trim().toUpperCase() : cur.title,
+      updated_at: new Date().toISOString(),
+    };
+    await updateTabRow("recap_entries", row.rowNumber, headers, recapToRecord(next));
+    return next;
+  }
+
+  async deleteRecapEntry(recapId: string): Promise<boolean> {
+    const { rows } = await readTabRows("recap_entries");
+    const row = rows.find((r) => r.data.recap_id === recapId);
+    if (!row) return false;
+    await deleteTabRow("recap_entries", row.rowNumber);
+    return true;
+  }
+}

@@ -1,0 +1,300 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BarChart3,
+  CalendarCheck,
+  ClipboardList,
+  Database,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  GitBranch,
+  LogOut,
+  Menu,
+  Plus,
+  Search,
+  Ticket as TicketIcon,
+  Users,
+  X,
+} from "lucide-react";
+import type { PublicDtoUser, TicketSummary } from "@/types/domain";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
+import { clearDtoWorkspaceCache } from "@/lib/use-dto-workspace";
+import { ThemeToggle } from "./ThemeToggle";
+
+interface DtoShellProps {
+  user: PublicDtoUser;
+  tickets: TicketSummary[];
+  breadcrumb: string;
+  children: ReactNode;
+}
+
+const NAV_ITEMS = [
+  { href: "/dto", label: "Hari Ini", icon: CalendarCheck, exact: true },
+  { href: "/dto/requests", label: "Request", icon: TicketIcon, exact: false },
+  { href: "/dto/kanban", label: "Kanban", icon: FolderKanban, exact: false },
+  { href: "/dto/recap", label: "Rekapan DTO", icon: FileSpreadsheet, exact: false },
+  { href: "/dto/users", label: "Tim DTO", icon: Users, exact: false },
+];
+
+function getRequestTypeIcon(t: TicketSummary) {
+  switch (t.form_type) {
+    case "Permintaan Dashboard":
+      return BarChart3;
+    case "Permintaan Form":
+      return ClipboardList;
+    case "Permintaan Data":
+      return Database;
+    case "Jotform":
+      return FileText;
+    case "Alur":
+      return GitBranch;
+    default:
+      return t.work_type === "APLIKASI" ? ClipboardList : BarChart3;
+  }
+}
+
+export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [shortcutQuery, setShortcutQuery] = useState("");
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useDialogA11y(mobileOpen, () => setMobileOpen(false));
+
+  const q = shortcutQuery.trim().toLowerCase();
+  const shortcuts = tickets
+    .filter((t) => {
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.unit.toLowerCase().includes(q) ||
+        t.ticket_id.toLowerCase().includes(q)
+      );
+    })
+    .slice(0, q ? 12 : 6);
+
+  async function handleLogout() {
+    clearDtoWorkspaceCache();
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/dto/login");
+    router.refresh();
+  }
+
+  const todayFormatted = new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full justify-between p-4 gap-6">
+      <div className="space-y-6">
+        <div className="flex items-center justify-between px-1">
+          <Link href="/dto" className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-sm">
+              D
+            </span>
+            <div>
+              <p className="text-sm font-bold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
+              <p className="text-[11px] text-[var(--sb-muted)]">Workspace Tim</p>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Tutup menu"
+            className="lg:hidden p-1.5 rounded-lg text-[var(--sb-muted)] hover:text-[var(--sb-text)]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <nav aria-label="Navigasi Workspace DTO" className="space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const active = item.exact
+              ? pathname === item.href
+              : pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] font-semibold shadow-sm"
+                    : "text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Pintasan Request dengan kotak search real-time */}
+        <div className="space-y-2.5">
+          <div className="px-1 flex items-center justify-between">
+            <span className="text-[11px] font-semibold tracking-wider text-[var(--sb-subtle)]">
+              PINTASAN REQUEST
+            </span>
+            <Link
+              href="/dto/new"
+              aria-label="Tambah tugas DTO"
+              className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[var(--sb-subtle)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              aria-label="Cari pintasan request"
+              value={shortcutQuery}
+              onChange={(e) => setShortcutQuery(e.target.value)}
+              placeholder="Cari judul / unit..."
+              className="w-full rounded-lg bg-[var(--sb-input-bg)] border border-[var(--sb-border)] pl-8 pr-2.5 py-1.5 text-xs text-[var(--sb-text)] placeholder:text-[var(--sb-subtle)]"
+            />
+          </div>
+
+          <div className="space-y-0.5 max-h-60 overflow-y-auto">
+            {shortcuts.length === 0 ? (
+              <p className="px-2 py-2 text-xs text-[var(--sb-subtle)]">Tidak ditemukan</p>
+            ) : (
+              shortcuts.map((t) => {
+                const isSelected = pathname === `/dto/tickets/${t.ticket_id}`;
+                const ShortcutIcon = getRequestTypeIcon(t);
+                return (
+                  <Link
+                    key={t.ticket_id}
+                    href={`/dto/tickets/${t.ticket_id}`}
+                    onClick={() => setMobileOpen(false)}
+                    title={t.form_type || t.work_type}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                      isSelected
+                        ? "bg-[var(--sb-hover)] text-[var(--sb-text)] font-semibold"
+                        : "text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+                    }`}
+                  >
+                    <ShortcutIcon className="w-3.5 h-3.5 shrink-0 text-[var(--sb-icon)]" />
+                    <span className="truncate">{t.title}</span>
+                  </Link>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Profil PIC & Logout */}
+      <div className="pt-4 border-t border-[var(--sb-border)] space-y-2.5">
+        <div className="flex items-center gap-2.5 px-1">
+          <span className="w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0">
+            {user.name.slice(0, 2)}
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[var(--sb-text)] truncate">{user.full_name}</p>
+            <p className="text-[11px] text-[var(--sb-muted)] truncate">
+              NIK {user.nik} • {user.name}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href="/"
+            target="_blank"
+            className="flex-1 text-center px-2.5 py-1.5 rounded-lg bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[11px] font-medium text-[var(--sb-muted)] hover:text-[var(--sb-text)]"
+          >
+            Form Publik ↗
+          </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-[11px] font-medium text-[var(--st-rev-text)] hover:brightness-110"
+          >
+            <LogOut className="w-3 h-3" />
+            Keluar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex">
+      {/* Desktop Sidebar */}
+      <aside
+        style={{ background: "var(--sb-bg)" }}
+        className="hidden lg:block w-64 shrink-0 border-r border-[var(--sb-border)] sticky top-0 h-screen"
+      >
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/60"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside
+            ref={drawerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu navigasi Ruang DTO"
+            style={{ background: "var(--sb-bg)" }}
+            className="relative w-72 max-w-[85vw] border-r border-[var(--sb-border)] h-full z-10 focus:outline-none"
+          >
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-transparent backdrop-blur-md px-4 sm:px-7 py-3.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Buka menu navigasi"
+              className="lg:hidden p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-main)]"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+              <span className="text-[var(--text-muted)] hidden sm:inline">Ruang DTO</span>
+              <span className="text-[var(--text-subtle)] hidden sm:inline">/</span>
+              <span className="font-semibold text-[var(--text-main)] truncate">{breadcrumb}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden md:inline text-xs text-[var(--text-muted)]">{todayFormatted}</span>
+            <ThemeToggle />
+            <Link
+              href="/dto/new"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tambah Tugas
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 sm:px-7 py-6 sm:py-8 max-w-7xl w-full mx-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
