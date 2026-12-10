@@ -101,6 +101,7 @@ export interface DataRepository {
 
   addWorkTask(ticketId: string, title: string, createdByNik: string): Promise<WorkTask>;
   toggleWorkTask(ticketId: string, taskId: string): Promise<WorkTask | null>;
+  updateWorkTaskTitle(ticketId: string, taskId: string, title: string): Promise<WorkTask | null>;
   deleteWorkTask(ticketId: string, taskId: string): Promise<boolean>;
 
   replaceCycleUatItems(

@@ -56,7 +56,7 @@ const COLUMNS: Array<{
 ];
 
 export default function DtoKanbanPage() {
-  const { loading, user, users, tickets, reload } = useDtoWorkspace();
+  const { loading, error: workspaceError, user, users, tickets, reload } = useDtoWorkspace();
   const [scopeFilter, setScopeFilter] = useState<"ALL" | "MINE">("ALL");
   const [monthFilter, setMonthFilter] = useState<string>(() => getCurrentMonthKey());
   const [dragId, setDragId] = useState<string | null>(null);
@@ -147,6 +147,11 @@ export default function DtoKanbanPage() {
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb="Kanban Board">
       <div className="space-y-5">
+        {workspaceError ? (
+          <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
+            {workspaceError}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Kanban Board Tim DTO</h1>
@@ -280,48 +285,19 @@ export default function DtoKanbanPage() {
                           {t.title}
                         </Link>
 
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                            <span>Progress</span>
-                            <span className="font-mono font-semibold text-[var(--text-main)]">
-                              {t.work_task_total > 0
-                                ? `${Math.round((t.work_task_done / t.work_task_total) * 100)}%`
-                                : "0%"}
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
-                            <div
-                              className="h-full rounded-full transition-all"
-                              style={{
-                                width: `${
-                                  t.work_task_total > 0
-                                    ? Math.round((t.work_task_done / t.work_task_total) * 100)
-                                    : 0
-                                }%`,
-                                backgroundColor:
-                                  t.work_task_total > 0 && t.work_task_done === t.work_task_total
-                                    ? "var(--st-done-dot)"
-                                    : "var(--accent)",
-                              }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] pt-0.5">
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              {pic ? (
-                                <span
-                                  className={`w-5 h-5 rounded-full border text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${getAvatarTone(
-                                    pic.nik
-                                  )}`}
-                                >
-                                  {pic.name.slice(0, 2)}
-                                </span>
-                              ) : null}
-                              <span className="truncate">{pic ? pic.name : "Belum ada PIC"}</span>
-                            </span>
-                            <span className="font-mono shrink-0">
-                              {t.work_task_done}/{t.work_task_total}
-                            </span>
-                          </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] pt-0.5">
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            {pic ? (
+                              <span
+                                className={`w-5 h-5 rounded-full border text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${getAvatarTone(
+                                  pic.nik
+                                )}`}
+                              >
+                                {pic.name.slice(0, 2)}
+                              </span>
+                            ) : null}
+                            <span className="truncate">{pic ? pic.name : "Belum ada PIC"}</span>
+                          </span>
                         </div>
 
                         <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-1.5">

@@ -16,9 +16,15 @@ import {
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
+import { RecapFormModal, type RecapFormState } from "@/components/RecapFormModal";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
-import { RECAP_HEADERS, formatRecapTsv, safeExternalUrl } from "@/lib/workflow";
+import {
+  RECAP_HEADERS,
+  formatRecapTsv,
+  parseMultiUrls,
+  safeExternalUrls,
+} from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
 import { DEFAULT_RECAP_MASTER, DEFAULT_UNIT_OPTIONS } from "@/lib/form-templates";
 import type { MasterRecapOptions } from "@/lib/master-data";
@@ -32,30 +38,6 @@ const DEFAULT_MASTER_RECAP_OPTIONS: MasterRecapOptions = {
   jenis_digital: [...DEFAULT_RECAP_MASTER.jenis_digital],
   analisis: [...DEFAULT_RECAP_MASTER.analisis],
 };
-
-function withCurrentOption(list: string[], current: string): string[] {
-  const trimmed = current.trim();
-  if (!trimmed || list.includes(trimmed)) return list;
-  return [trimmed, ...list];
-}
-
-interface RecapFormState {
-  recap_id?: string;
-  source_ticket_id: string;
-  period_month: string;
-  work_scope: string;
-  unit: string;
-  work_type: string;
-  title: string;
-  description: string;
-  pillar: string;
-  platform: string;
-  analytics_type: string;
-  query_doc_url: string;
-  deliverable_url: string;
-  executor_nik: string;
-  date_str: string;
-}
 
 function getDefaultMonthLabel(): string {
   return new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" });
@@ -88,12 +70,15 @@ function emptyFormState(defaultNik = ""): RecapFormState {
 }
 
 export default function DtoRecapPage() {
-  const { loading, user, users, tickets } = useDtoWorkspace();
+  const { loading, error: workspaceError, user, users, tickets } = useDtoWorkspace();
   const [entries, setEntries] = useState<RecapEntry[]>([]);
   const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(
     DEFAULT_MASTER_RECAP_OPTIONS
   );
   const [loadingRecap, setLoadingRecap] = useState(true);
+  const [recapError, setRecapError] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [monthFilter, setMonthFilter] = useState("ALL");
   const [picFilter, setPicFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -107,7 +92,6 @@ export default function DtoRecapPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importQuery, setImportQuery] = useState("");
   const importDialogRef = useDialogA11y(importOpen, () => setImportOpen(false));
-  const formDialogRef = useDialogA11y(formOpen, () => setFormOpen(false));
 
   const loadEntries = useCallback(async () => {
     try {
@@ -277,10 +261,24 @@ export default function DtoRecapPage() {
   }
 
   async function handleDelete(recapId: string) {
-    const res = await fetch(`/api/dto/recap/${encodeURIComponent(recapId)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) await loadEntries();
+    setRecapError("");
+    setDeletingId(recapId);
+    try {
+      const res = await fetch(`/api/dto/recap/${encodeURIComponent(recapId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setRecapError(json.error || "Gagal menghapus baris rekapan.");
+        return;
+      }
+      setConfirmDeleteId(null);
+      await loadEntries();
+    } catch {
+      setRecapError("Koneksi bermasalah saat menghapus rekapan.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   const csvUrl = `/api/dto/recap/csv?month=${encodeURIComponent(
@@ -300,6 +298,11 @@ export default function DtoRecapPage() {
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb="Rekapan DTO">
       <div className="space-y-6">
+        {(workspaceError || recapError) && (
+          <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
+            {recapError || workspaceError}
+          </div>
+        )}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Rekapan Kegiatan DTO</h1>
@@ -444,8 +447,8 @@ export default function DtoRecapPage() {
                     const picName = entry.executor_nik
                       ? userMap.get(entry.executor_nik)?.name ?? entry.executor_nik
                       : "-";
-                    const qUrl = safeExternalUrl(entry.query_doc_url);
-                    const dUrl = safeExternalUrl(entry.deliverable_url);
+                    const qUrls = safeExternalUrls(entry.query_doc_url);
+                    const dUrls = safeExternalUrls(entry.deliverable_url);
                     return (
                       <tr key={entry.recap_id} className="hover:bg-[var(--bg-surface-2)]/60">
                         <td className="px-3 py-2.5 whitespace-nowrap">
@@ -454,27 +457,47 @@ export default function DtoRecapPage() {
                               type="button"
                               aria-label="Edit rekapan"
                               onClick={() => openEditModal(entry)}
-                              className="p-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-main)] hover:border-[var(--accent)]"
+                              className="p-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-main)] hover:border-[var(--accent)]"
                             >
-                              <Pencil className="w-3 h-3" />
+                              <Pencil className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
                               aria-label="Catat update atau maintenance"
                               title="Buat baris Update / Maintenance"
                               onClick={() => openUpdateFromEntry(entry)}
-                              className="p-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--accent-bright)] hover:border-[var(--accent)]"
+                              className="p-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--accent-bright)] hover:border-[var(--accent)]"
                             >
-                              <Wrench className="w-3 h-3" />
+                              <Wrench className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              aria-label="Hapus rekapan"
-                              onClick={() => handleDelete(entry.recap_id)}
-                              className="p-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--st-rev-text)]"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                            {confirmDeleteId === entry.recap_id ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={deletingId === entry.recap_id}
+                                  onClick={() => handleDelete(entry.recap_id)}
+                                  className="px-2 py-1.5 rounded-lg bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-[11px] font-semibold text-[var(--st-rev-text)] disabled:opacity-50"
+                                >
+                                  {deletingId === entry.recap_id ? "..." : "Hapus"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]"
+                                >
+                                  Batal
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label="Hapus rekapan"
+                                onClick={() => setConfirmDeleteId(entry.recap_id)}
+                                className="p-2 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--st-rev-text)]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             {entry.source_ticket_id && (
                               <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-2)] text-[var(--accent-bright)]">
                                 {entry.source_ticket_id}
@@ -498,31 +521,43 @@ export default function DtoRecapPage() {
                           {entry.analytics_type || "-"}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          {qUrl ? (
-                            <a
-                              href={qUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[var(--accent-bright)] hover:underline"
-                            >
-                              Query <ExternalLink className="w-3 h-3" />
-                            </a>
-                          ) : (
+                          {qUrls.length === 0 ? (
                             "-"
+                          ) : (
+                            <div className="flex flex-col gap-1.5">
+                              {qUrls.map((url, idx) => (
+                                <a
+                                  key={`${entry.recap_id}-q-${idx}`}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[var(--accent-bright)] hover:underline"
+                                >
+                                  {qUrls.length > 1 ? `Query ${idx + 1}` : "Query"}{" "}
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ))}
+                            </div>
                           )}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          {dUrl ? (
-                            <a
-                              href={dUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[var(--accent-bright)] hover:underline"
-                            >
-                              Output <ExternalLink className="w-3 h-3" />
-                            </a>
-                          ) : (
+                          {dUrls.length === 0 ? (
                             "-"
+                          ) : (
+                            <div className="flex flex-col gap-1.5">
+                              {dUrls.map((url, idx) => (
+                                <a
+                                  key={`${entry.recap_id}-d-${idx}`}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[var(--accent-bright)] hover:underline"
+                                >
+                                  {dUrls.length > 1 ? `Output ${idx + 1}` : "Output"}{" "}
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ))}
+                            </div>
                           )}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap font-semibold">{picName}</td>
@@ -539,14 +574,19 @@ export default function DtoRecapPage() {
 
       {/* Modal Import dari Tiket */}
       {importOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setImportOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div
             ref={importDialogRef}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="import-modal-title"
-            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[85vh] flex flex-col focus:outline-none"
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[85vh] flex flex-col focus:outline-none shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -595,7 +635,8 @@ export default function DtoRecapPage() {
                   </div>
                   <p className="text-sm font-semibold text-[var(--text-main)]">{t.title}</p>
                   <p className="text-[11px] text-[var(--text-muted)] truncate">
-                    Output: {t.deliverable_url || "-"} | Query: {t.query_doc_url || "-"}
+                    Output: {parseMultiUrls(t.deliverable_url).join(", ") || "-"} | Query:{" "}
+                    {parseMultiUrls(t.query_doc_url).join(", ") || "-"}
                   </p>
                 </button>
               ))}
@@ -605,222 +646,17 @@ export default function DtoRecapPage() {
       )}
 
       {/* Modal Tambah / Edit Rekapan */}
-      {formOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div
-            ref={formDialogRef}
-            tabIndex={-1}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="recap-modal-title"
-            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto focus:outline-none"
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="recap-modal-title" className="text-base font-bold text-[var(--text-main)]">
-                {formState.recap_id ? "Edit Rekapan DTO" : "Tambah Rekapan DTO"}
-                {formState.source_ticket_id ? ` (${formState.source_ticket_id})` : ""}
-              </h2>
-              <button
-                type="button"
-                aria-label="Tutup form rekapan"
-                onClick={() => setFormOpen(false)}
-                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {formError && (
-              <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-3 text-xs text-[var(--st-rev-text)]">
-                {formError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveForm} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Bulan</label>
-                  <input
-                    value={formState.period_month}
-                    onChange={(e) => setFormState({ ...formState, period_month: e.target.value })}
-                    placeholder="Desember 2026"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Ruang Lingkup
-                  </label>
-                  <ModernSelect
-                    value={formState.work_scope}
-                    onChange={(val) => setFormState({ ...formState, work_scope: val })}
-                    placeholder="Pilih ruang lingkup..."
-                    options={withCurrentOption(
-                      masterOptions.ruang_lingkup,
-                      formState.work_scope
-                    ).map((s) => ({ value: s, label: s }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Tanggal</label>
-                  <input
-                    value={formState.date_str}
-                    onChange={(e) => setFormState({ ...formState, date_str: e.target.value })}
-                    placeholder="09/12/2026"
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Unit *</label>
-                  <ModernSelect
-                    value={formState.unit}
-                    onChange={(val) => setFormState({ ...formState, unit: val })}
-                    placeholder="Pilih unit..."
-                    options={withCurrentOption(masterOptions.units, formState.unit).map((u) => ({
-                      value: u,
-                      label: u,
-                    }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Jenis Kegiatan *
-                  </label>
-                  <ModernSelect
-                    value={formState.work_type}
-                    onChange={(val) => setFormState({ ...formState, work_type: val })}
-                    placeholder="Pilih jenis kegiatan..."
-                    options={withCurrentOption(
-                      masterOptions.jenis_kegiatan,
-                      formState.work_type
-                    ).map((j) => ({ value: j, label: j }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">PIC</label>
-                  <ModernSelect
-                    value={formState.executor_nik}
-                    onChange={(val) => setFormState({ ...formState, executor_nik: val })}
-                    options={[
-                      { value: "", label: "-- Pilih PIC --" },
-                      ...users.map((u) => ({ value: u.nik, label: u.name })),
-                    ]}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-[var(--text-muted)] mb-1">Judul *</label>
-                <input
-                  required
-                  value={formState.title}
-                  onChange={(e) => setFormState({ ...formState, title: e.target.value })}
-                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-[var(--text-muted)] mb-1">Deskripsi</label>
-                <textarea
-                  rows={2}
-                  value={formState.description}
-                  onChange={(e) => setFormState({ ...formState, description: e.target.value })}
-                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Digitalisasi / Pilar
-                  </label>
-                  <ModernSelect
-                    value={formState.pillar}
-                    onChange={(val) => setFormState({ ...formState, pillar: val })}
-                    placeholder="Pilih digitalisasi..."
-                    options={withCurrentOption(masterOptions.digitalisasi, formState.pillar).map(
-                      (d) => ({ value: d, label: d })
-                    )}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Platform / Jenis Digital
-                  </label>
-                  <ModernSelect
-                    value={formState.platform}
-                    onChange={(val) => setFormState({ ...formState, platform: val })}
-                    placeholder="Pilih platform..."
-                    options={withCurrentOption(
-                      masterOptions.jenis_digital,
-                      formState.platform
-                    ).map((p) => ({ value: p, label: p }))}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">Analitik</label>
-                  <ModernSelect
-                    value={formState.analytics_type}
-                    onChange={(val) => setFormState({ ...formState, analytics_type: val })}
-                    placeholder="Pilih analitik..."
-                    options={withCurrentOption(
-                      masterOptions.analisis,
-                      formState.analytics_type
-                    ).map((a) => ({ value: a, label: a }))}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Link Query / Dataset
-                  </label>
-                  <input
-                    value={formState.query_doc_url}
-                    onChange={(e) => setFormState({ ...formState, query_doc_url: e.target.value })}
-                    placeholder="Masukkan link query / dataset..."
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-muted)] mb-1">
-                    Link Output
-                  </label>
-                  <input
-                    value={formState.deliverable_url}
-                    onChange={(e) =>
-                      setFormState({ ...formState, deliverable_url: e.target.value })
-                    }
-                    placeholder="Masukkan link hasil / output..."
-                    className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setFormOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-muted)]"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
-                >
-                  {saving ? "Menyimpan..." : "Simpan Rekapan"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <RecapFormModal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        formState={formState}
+        setFormState={setFormState}
+        onSubmit={handleSaveForm}
+        saving={saving}
+        formError={formError}
+        masterOptions={masterOptions}
+        users={users}
+      />
     </DtoShell>
   );
 }

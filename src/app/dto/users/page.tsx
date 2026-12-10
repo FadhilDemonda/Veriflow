@@ -227,14 +227,19 @@ export default function DtoUsersPage() {
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div
             ref={userDialogRef}
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="user-modal-title"
-            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-md w-full p-5 space-y-4 focus:outline-none"
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-md w-full p-5 space-y-4 focus:outline-none shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 id="user-modal-title" className="text-base font-bold text-[var(--text-main)]">

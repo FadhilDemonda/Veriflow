@@ -15,6 +15,7 @@ export default function DtoTodayPage() {
   const { loading, error, user, users, tickets, reload } = useDtoWorkspace();
   const [dateRange, setDateRange] = useState<DateRange>(() => getCurrentMonthRange());
   const [busyId, setBusyId] = useState("");
+  const [actionError, setActionError] = useState("");
   const [copiedId, setCopiedId] = useState("");
 
   if (loading || !user) {
@@ -32,28 +33,44 @@ export default function DtoTodayPage() {
   const requestList = datedTickets.filter((t) => t.status === "SUBMITTED");
 
   async function handleClaimPic(ticket: TicketSummary) {
+    setActionError("");
     setBusyId(ticket.ticket_id);
     try {
-      await fetch(`/api/dto/tickets/${ticket.ticket_id}`, {
+      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ executor_nik: user?.nik, version: ticket.version }),
       });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setActionError(json.error || "Gagal mengambil tugas.");
+        return;
+      }
       await reload();
+    } catch {
+      setActionError("Koneksi bermasalah saat mengambil tugas.");
     } finally {
       setBusyId("");
     }
   }
 
   async function handleStartWork(ticket: TicketSummary) {
+    setActionError("");
     setBusyId(ticket.ticket_id);
     try {
-      await fetch(`/api/dto/tickets/${ticket.ticket_id}/transition`, {
+      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}/transition`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "START_WORK", version: ticket.version }),
       });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setActionError(json.error || "Gagal memulai pengerjaan.");
+        return;
+      }
       await reload();
+    } catch {
+      setActionError("Koneksi bermasalah saat memulai pengerjaan.");
     } finally {
       setBusyId("");
     }
@@ -101,9 +118,9 @@ export default function DtoTodayPage() {
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb="Hari Ini">
       <div className="space-y-7">
-        {error ? (
+        {(error || actionError) ? (
           <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
-            {error}
+            {actionError || error}
           </div>
         ) : null}
 

@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { TicketLog, TicketStatus, UatItem, UatItemStatus } from "@/types/domain";
-import { STATUS_LABELS, safeExternalUrl } from "@/lib/workflow";
+import { STATUS_LABELS, safeExternalUrls } from "@/lib/workflow";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 interface PublicUatData {
@@ -166,7 +166,7 @@ export default function PublicUatLinkPage() {
     return (
       <div className="min-h-screen flex items-center justify-center px-5">
         <div className="max-w-md w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 text-center space-y-4">
-          <AlertCircle className="w-8 h-8 text-[#be123c] mx-auto" />
+          <AlertCircle className="w-8 h-8 text-[var(--st-rev-text)] mx-auto" />
           <h1 className="text-lg font-bold text-[var(--text-main)]">Akses Link UAT Ditolak</h1>
           <p className="text-sm text-[var(--text-muted)]">{error || "Data tidak ditemukan."}</p>
           <Link
@@ -187,8 +187,8 @@ export default function PublicUatLinkPage() {
   const latestRevisionLog =
     logs.find((l) => (l.action === "UAT_REVISION" || l.action === "REVISION_REQUEST") && l.note.trim()) ??
     null;
-  const deliverableHref = safeExternalUrl(ticket.deliverable_url);
-  const queryHref = safeExternalUrl(ticket.query_doc_url);
+  const deliverableHrefs = safeExternalUrls(ticket.deliverable_url);
+  const queryHrefs = safeExternalUrls(ticket.query_doc_url);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -230,30 +230,36 @@ export default function PublicUatLinkPage() {
 
           <p className="text-sm text-[var(--text-muted)] whitespace-pre-line">{ticket.description}</p>
 
-          {(deliverableHref || queryHref) && (
+          {(deliverableHrefs.length > 0 || queryHrefs.length > 0) && (
             <div className="flex flex-wrap gap-2.5 pt-2">
-              {deliverableHref ? (
+              {deliverableHrefs.map((href, idx) => (
                 <a
-                  href={deliverableHref}
+                  key={`d-${idx}`}
+                  href={href}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 transition"
                 >
-                  Buka Hasil ({ticket.platform || "Output"})
+                  {deliverableHrefs.length > 1
+                    ? `Buka Hasil ${idx + 1} (${ticket.platform || "Output"})`
+                    : `Buka Hasil (${ticket.platform || "Output"})`}
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
-              ) : null}
-              {queryHref ? (
+              ))}
+              {queryHrefs.map((href, idx) => (
                 <a
-                  href={queryHref}
+                  key={`q-${idx}`}
+                  href={href}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-main)] hover:border-[var(--accent)] transition"
                 >
-                  Lihat Dokumentasi Query
+                  {queryHrefs.length > 1
+                    ? `Lihat Dokumentasi Query ${idx + 1}`
+                    : "Lihat Dokumentasi Query"}
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
-              ) : null}
+              ))}
             </div>
           )}
         </section>
@@ -298,7 +304,7 @@ export default function PublicUatLinkPage() {
                           onClick={() => updateItemStatus(item.item_id, "PASS", item.reviewer_note)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
                             item.status === "PASS"
-                              ? "bg-[#15803d] border-[#15803d] text-white"
+                              ? "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
                               : "bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
                           }`}
                         >
@@ -311,7 +317,7 @@ export default function PublicUatLinkPage() {
                           onClick={() => updateItemStatus(item.item_id, "FAIL", item.reviewer_note)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
                             item.status === "FAIL"
-                              ? "bg-[#be123c] border-[#be123c] text-white"
+                              ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
                               : "bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
                           }`}
                         >
@@ -323,9 +329,9 @@ export default function PublicUatLinkPage() {
                       <span
                         className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                           item.status === "PASS"
-                            ? "bg-[#15803d] text-white"
+                            ? "bg-[var(--st-done-bg)] text-[var(--st-done-text)]"
                             : item.status === "FAIL"
-                            ? "bg-[#be123c] text-white"
+                            ? "bg-[var(--st-rev-bg)] text-[var(--st-rev-text)]"
                             : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
                         }`}
                       >
@@ -376,7 +382,7 @@ export default function PublicUatLinkPage() {
                       type="button"
                       disabled={!allPass || submittingDecision}
                       onClick={() => submitDecision("APPROVE")}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#15803d] text-white text-sm font-semibold hover:bg-[#166534] disabled:opacity-45 disabled:cursor-not-allowed transition"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--cta-approve-bg)] text-white text-sm font-semibold hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed transition"
                     >
                       <ShieldCheck className="w-4 h-4" />
                       Setujui &amp; Selesai
@@ -387,7 +393,7 @@ export default function PublicUatLinkPage() {
                     type="button"
                     disabled={submittingDecision}
                     onClick={() => setShowRevisionForm((v) => !v)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#be123c] text-white text-sm font-semibold hover:bg-[#9f1239] transition"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--cta-reject-bg)] text-white text-sm font-semibold hover:brightness-110 transition"
                   >
                     <RotateCcw className="w-4 h-4" />
                     Revisi / Tambahan
@@ -395,7 +401,7 @@ export default function PublicUatLinkPage() {
                 </div>
 
                 {showRevisionForm && (
-                  <div className="bg-[var(--bg-surface-2)] border border-[#be123c] rounded-xl p-4 space-y-3">
+                  <div className="bg-[var(--bg-surface-2)] border border-[var(--st-rev-border)] rounded-xl p-4 space-y-3">
                     <label
                       htmlFor="uat-revision-note"
                       className="block text-xs font-semibold text-[var(--text-main)]"
@@ -414,7 +420,7 @@ export default function PublicUatLinkPage() {
                       type="button"
                       disabled={submittingDecision}
                       onClick={() => submitDecision("REVISION")}
-                      className="px-4 py-2 rounded-xl bg-[#be123c] text-white text-xs font-bold hover:bg-[#9f1239] transition"
+                      className="px-4 py-2 rounded-xl bg-[var(--cta-reject-bg)] text-white text-xs font-bold hover:brightness-110 transition"
                     >
                       Kirim Permintaan Revisi
                     </button>

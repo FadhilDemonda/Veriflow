@@ -534,6 +534,21 @@ export class LocalJsonRepository implements DataRepository {
     });
   }
 
+  async updateWorkTaskTitle(
+    ticketId: string,
+    taskId: string,
+    title: string
+  ): Promise<WorkTask | null> {
+    return withLock(async () => {
+      const db = await readDb();
+      const task = db.workTasks.find((w) => w.ticket_id === ticketId && w.task_id === taskId);
+      if (!task) return null;
+      task.title = title.trim();
+      await writeDb(db);
+      return task;
+    });
+  }
+
   async deleteWorkTask(ticketId: string, taskId: string): Promise<boolean> {
     return withLock(async () => {
       const db = await readDb();

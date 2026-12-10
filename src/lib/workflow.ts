@@ -210,6 +210,26 @@ export function safeExternalUrl(url: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : "";
 }
 
+export function parseMultiUrls(raw: string): string[] {
+  return String(raw || "")
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function joinMultiUrls(urls: string[]): string {
+  return urls
+    .map((u) => String(u || "").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function safeExternalUrls(raw: string): string[] {
+  return parseMultiUrls(raw)
+    .map((u) => safeExternalUrl(u))
+    .filter(Boolean);
+}
+
 export const RECAP_HEADERS = [
   "Bulan",
   "Skala",

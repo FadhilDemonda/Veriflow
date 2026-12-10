@@ -7,6 +7,7 @@ import {
   FORM_OUTPUT_OPTIONS,
   FORM_PAYLOAD_LABELS,
   PRIORITY_OPTIONS,
+  REQUESTER_ROLE_OPTIONS,
   REQUEST_FORM_TYPES,
   getDefaultUatCriteriaForFormType,
   getDefaultWorkTasksForFormType,
@@ -25,6 +26,7 @@ export interface MasterFormConfig {
   formTypes: MasterFormTypeOption[];
   fieldLabels: Record<string, string>;
   fieldOptions: {
+    requester_role: string[];
     priority: string[];
     form_fields: string[];
     form_outputs: string[];
@@ -49,6 +51,7 @@ function defaultFormConfig(units: string[]): MasterFormConfig {
     formTypes: REQUEST_FORM_TYPES.map((ft) => ({ ...ft })),
     fieldLabels: { ...FORM_PAYLOAD_LABELS },
     fieldOptions: {
+      requester_role: [...REQUESTER_ROLE_OPTIONS],
       priority: [...PRIORITY_OPTIONS],
       form_fields: [...FORM_FIELD_TYPES],
       form_outputs: [...FORM_OUTPUT_OPTIONS],
@@ -114,6 +117,7 @@ export function parseFormConfigFromSheet(
     }
 
     if (
+      fieldKey === "requester_role" ||
       fieldKey === "priority" ||
       fieldKey === "form_fields" ||
       fieldKey === "form_outputs" ||

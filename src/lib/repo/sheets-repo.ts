@@ -437,10 +437,13 @@ export class GoogleSheetsRepository implements DataRepository {
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
-    const { rows } = await readTabRows("tickets");
+    const [{ rows }, { rows: logRows }] = await Promise.all([
+      readTabRows("tickets"),
+      readTabRows("ticket_logs"),
+    ]);
     const prefix = input.source_type === "INTERNAL_TASK" ? "DTO" : "REQ";
-    let maxNum = input.source_type === "INTERNAL_TASK" ? 0 : 0;
-    for (const r of rows) {
+    let maxNum = 0;
+    for (const r of [...rows, ...logRows]) {
       const id = r.data.ticket_id ?? "";
       if (id.startsWith(`${prefix}-`)) {
         const n = Number.parseInt(id.slice(prefix.length + 1), 10);
@@ -550,6 +553,23 @@ export class GoogleSheetsRepository implements DataRepository {
     await updateTabRow("work_tasks", row.rowNumber, headers, {
       ...row.data,
       is_done: String(task.is_done),
+    });
+    return task;
+  }
+
+  async updateWorkTaskTitle(
+    ticketId: string,
+    taskId: string,
+    title: string
+  ): Promise<WorkTask | null> {
+    const { headers, rows } = await readTabRows("work_tasks");
+    const row = rows.find((r) => r.data.ticket_id === ticketId && r.data.task_id === taskId);
+    if (!row) return null;
+    const task = mapWorkTask(row.data);
+    task.title = title.trim();
+    await updateTabRow("work_tasks", row.rowNumber, headers, {
+      ...row.data,
+      title: task.title,
     });
     return task;
   }

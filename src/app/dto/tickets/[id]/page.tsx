@@ -11,26 +11,43 @@ import {
   Copy,
   Database,
   ExternalLink,
+  FileSpreadsheet,
   Lightbulb,
   MessageCircle,
   MoreVertical,
   Paperclip,
+  Pencil,
   Plus,
   RotateCcw,
   Send,
   Trash2,
   UserCheck,
   Wrench,
+  X,
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
+import { MultiLinkInput } from "@/components/MultiLinkInput";
+import {
+  RecapFormModal,
+  getDefaultMonthLabel,
+  getTodayDateStr,
+  type RecapFormState,
+} from "@/components/RecapFormModal";
 import {
   getCachedTicketDetail,
   setCachedTicketDetail,
   useDtoWorkspace,
 } from "@/lib/use-dto-workspace";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { copyToClipboard } from "@/lib/clipboard";
-import { getDefaultUatCriteriaForFormType, getFormPayloadLabel } from "@/lib/form-templates";
+import {
+  DEFAULT_RECAP_MASTER,
+  DEFAULT_UNIT_OPTIONS,
+  getDefaultUatCriteriaForFormType,
+  getFormPayloadLabel,
+} from "@/lib/form-templates";
+import type { MasterRecapOptions } from "@/lib/master-data";
 import {
   DEFAULT_UAT_TEMPLATES,
   STATUS_LABELS,
@@ -52,9 +69,15 @@ export default function DtoTicketDetailPage() {
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskError, setNewTaskError] = useState("");
   const newTaskInputRef = useRef<HTMLInputElement>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingTaskTitle, setEditingTaskTitle] = useState("");
+  const [editingTaskError, setEditingTaskError] = useState("");
+  const [savingTaskEdit, setSavingTaskEdit] = useState(false);
   const [uatCriteria, setUatCriteria] = useState<string[]>([]);
   const [masterUatTemplate, setMasterUatTemplate] = useState<string[]>([]);
   const [newUatCriterion, setNewUatCriterion] = useState("");
+  const [newUatError, setNewUatError] = useState("");
+  const newUatInputRef = useRef<HTMLInputElement>(null);
   const [showUatMoreMenu, setShowUatMoreMenu] = useState(false);
   const uatMoreMenuRef = useRef<HTMLDivElement>(null);
   const [showUatApproveMenu, setShowUatApproveMenu] = useState(false);
@@ -66,6 +89,34 @@ export default function DtoTicketDetailPage() {
   const [reopenNote, setReopenNote] = useState("");
   const [showReopenForm, setShowReopenForm] = useState(false);
   const [showUpdateForm, setShowUpdateForm] = useState(false);
+  const updateDialogRef = useDialogA11y(showUpdateForm, () => setShowUpdateForm(false));
+  const reopenDialogRef = useDialogA11y(showReopenForm, () => setShowReopenForm(false));
+  const [recapModalOpen, setRecapModalOpen] = useState(false);
+  const [savingRecap, setSavingRecap] = useState(false);
+  const [recapFormError, setRecapFormError] = useState("");
+  const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(() => ({
+    units: [...DEFAULT_UNIT_OPTIONS],
+    ruang_lingkup: [...DEFAULT_RECAP_MASTER.ruang_lingkup],
+    jenis_kegiatan: [...DEFAULT_RECAP_MASTER.jenis_kegiatan],
+    digitalisasi: [...DEFAULT_RECAP_MASTER.digitalisasi],
+    jenis_digital: [...DEFAULT_RECAP_MASTER.jenis_digital],
+    analisis: [...DEFAULT_RECAP_MASTER.analisis],
+  }));
+  const [recapFormState, setRecapFormState] = useState<RecapFormState>(() => ({
+    period_month: getDefaultMonthLabel(),
+    work_scope: "TIM",
+    unit: "",
+    work_type: "VISUALISASI",
+    title: "",
+    description: "",
+    pillar: "DIGITAL",
+    platform: "SUPERSET",
+    analytics_type: "DESCRIPTIVE",
+    query_doc_url: "",
+    deliverable_url: "",
+    executor_nik: "",
+    date_str: getTodayDateStr(),
+  }));
   const [updateDesc, setUpdateDesc] = useState("");
   const [updateMonth, setUpdateMonth] = useState(() =>
     new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })
@@ -142,6 +193,14 @@ export default function DtoTicketDetailPage() {
 
   useEffect(() => {
     loadDetail();
+    fetch("/api/dto/master-recap", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.units?.length) {
+          setMasterOptions(data);
+        }
+      })
+      .catch(() => {});
   }, [loadDetail]);
 
   useEffect(() => {
@@ -278,7 +337,53 @@ export default function DtoTicketDetailPage() {
 
   async function handleDeleteTask(taskId: string) {
     await fetch(`/api/dto/tickets/${ticketId}/tasks/${taskId}`, { method: "DELETE" });
+    if (editingTaskId === taskId) {
+      setEditingTaskId(null);
+      setEditingTaskTitle("");
+      setEditingTaskError("");
+    }
     await Promise.all([loadDetail(), reloadWorkspace()]);
+  }
+
+  function startEditTask(taskId: string, currentTitle: string) {
+    setEditingTaskId(taskId);
+    setEditingTaskTitle(currentTitle);
+    setEditingTaskError("");
+  }
+
+  function cancelEditTask() {
+    setEditingTaskId(null);
+    setEditingTaskTitle("");
+    setEditingTaskError("");
+  }
+
+  async function handleSaveEditTask(taskId: string) {
+    const trimmed = editingTaskTitle.trim();
+    if (!trimmed) {
+      setEditingTaskError("Harap isi teks reminder terlebih dahulu.");
+      return;
+    }
+    setSavingTaskEdit(true);
+    setEditingTaskError("");
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setEditingTaskError(json.error || "Gagal memperbarui reminder.");
+        return;
+      }
+      setEditingTaskId(null);
+      setEditingTaskTitle("");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } catch {
+      setEditingTaskError("Koneksi bermasalah saat menyimpan reminder.");
+    } finally {
+      setSavingTaskEdit(false);
+    }
   }
 
   function loadUatTemplate() {
@@ -290,6 +395,7 @@ export default function DtoTicketDetailPage() {
     const template = byFormType.length > 0 ? byFormType : DEFAULT_UAT_TEMPLATES[typeKey];
     setUatCriteria(template);
     setNewUatCriterion("");
+    setNewUatError("");
   }
 
   function handleAddUatCriterion() {
@@ -297,7 +403,12 @@ export default function DtoTicketDetailPage() {
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (lines.length === 0) return;
+    if (lines.length === 0) {
+      setNewUatError("Harap isi poin checklist UAT terlebih dahulu.");
+      newUatInputRef.current?.focus();
+      return;
+    }
+    setNewUatError("");
     setUatCriteria((prev) => [...prev, ...lines]);
     setNewUatCriterion("");
   }
@@ -505,6 +616,61 @@ export default function DtoTicketDetailPage() {
     }
   }
 
+  function openAddToRecapModal() {
+    if (!detail?.ticket) return;
+    const t = detail.ticket;
+    setRecapFormError("");
+    setRecapFormState({
+      source_ticket_id: t.ticket_id,
+      period_month: t.period_month || getDefaultMonthLabel(),
+      work_scope: t.work_scope || "TIM",
+      unit: t.unit,
+      work_type: t.work_type,
+      title: t.title,
+      description: t.description,
+      pillar: t.pillar || "DIGITAL",
+      platform: t.platform || (t.work_type === "APLIKASI" ? "WEB" : "SUPERSET"),
+      analytics_type: t.analytics_type || "DESCRIPTIVE",
+      query_doc_url: t.query_doc_url || "",
+      deliverable_url: t.deliverable_url || "",
+      executor_nik: t.executor_nik || user?.nik || "",
+      date_str: t.date_str || getTodayDateStr(),
+    });
+    setRecapModalOpen(true);
+  }
+
+  async function handleSaveRecapModal(e: FormEvent) {
+    e.preventDefault();
+    setRecapFormError("");
+    if (!recapFormState.unit.trim()) {
+      setRecapFormError("Unit wajib dipilih.");
+      return;
+    }
+    if (!recapFormState.work_type.trim()) {
+      setRecapFormError("Jenis kegiatan wajib dipilih.");
+      return;
+    }
+    setSavingRecap(true);
+    try {
+      const res = await fetch("/api/dto/recap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(recapFormState),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setRecapFormError(json.error || "Gagal menyimpan rekapan.");
+        return;
+      }
+      setRecapModalOpen(false);
+      notify("Berhasil ditambahkan ke Rekapan DTO.");
+    } catch {
+      setRecapFormError("Koneksi bermasalah saat menyimpan rekapan.");
+    } finally {
+      setSavingRecap(false);
+    }
+  }
+
   const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
   const magicLink = buildUatLink(ticket, origin);
   const waHref = buildWaUatUrl(ticket, origin);
@@ -548,7 +714,7 @@ export default function DtoTicketDetailPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setShowUpdateForm((v) => !v);
+                    setShowUpdateForm(true);
                     setShowReopenForm(false);
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
@@ -559,7 +725,7 @@ export default function DtoTicketDetailPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setShowReopenForm((v) => !v);
+                    setShowReopenForm(true);
                     setShowUpdateForm(false);
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-rev-bg)] text-[var(--st-rev-text)] text-xs font-semibold hover:brightness-110"
@@ -569,6 +735,14 @@ export default function DtoTicketDetailPage() {
                 </button>
               </>
             )}
+            <button
+              type="button"
+              onClick={openAddToRecapModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+              Tambah ke Rekapan
+            </button>
             <span
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
                 ticket.status === "DONE"
@@ -639,10 +813,10 @@ export default function DtoTicketDetailPage() {
 
               const priorityBadgeClass =
                 priorityVal === "Tinggi"
-                  ? "bg-[#ffe4e6] border-[#fda4af] text-[#9f1239]"
+                  ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
                   : priorityVal === "Sedang"
-                  ? "bg-[#fef3c7] border-[#fcd34d] text-[#92400e]"
-                  : "bg-[#e0f2fe] border-[#7dd3fc] text-[#0369a1]";
+                  ? "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]"
+                  : "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]";
 
               const itemListTitle =
                 dashboardRows.length > 0
@@ -874,99 +1048,16 @@ export default function DtoTicketDetailPage() {
               </section>
             )}
 
-            {ticket.status === "DONE" && (showUpdateForm || showReopenForm) && (
-              <section className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl p-5 space-y-3">
-                {showUpdateForm && (
-                  <form onSubmit={handleSaveUpdateRecap} className="space-y-3">
-                    <p className="text-sm font-bold text-[var(--text-main)]">
-                      Update / Maintenance
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label htmlFor="update_month" className="block text-[11px] text-[var(--text-muted)] mb-1">
-                          Bulan Rekapan
-                        </label>
-                        <input
-                          id="update_month"
-                          value={updateMonth}
-                          onChange={(e) => setUpdateMonth(e.target.value)}
-                          className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="update_query_url" className="block text-[11px] text-[var(--text-muted)] mb-1">
-                          Link Query (jika berubah)
-                        </label>
-                        <input
-                          id="update_query_url"
-                          value={uatQueryUrl}
-                          onChange={(e) => setUatQueryUrl(e.target.value)}
-                          className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="update_output_url" className="block text-[11px] text-[var(--text-muted)] mb-1">
-                          Link Output (jika berubah)
-                        </label>
-                        <input
-                          id="update_output_url"
-                          value={uatOutputUrl}
-                          onChange={(e) => setUatOutputUrl(e.target.value)}
-                          className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                        />
-                      </div>
-                    </div>
-                    <textarea
-                      required
-                      rows={2}
-                      value={updateDesc}
-                      onChange={(e) => setUpdateDesc(e.target.value)}
-                      placeholder="Jelaskan update / maintenance yang dilakukan..."
-                      className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-main)]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busyAction}
-                      className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
-                    >
-                      Simpan Update ke Rekapan
-                    </button>
-                  </form>
-                )}
-
-                {showReopenForm && (
-                  <div className="space-y-2.5">
-                    <p className="text-sm font-bold text-[var(--text-main)]">Minta Revisi</p>
-                    <textarea
-                      rows={2}
-                      value={reopenNote}
-                      onChange={(e) => setReopenNote(e.target.value)}
-                      placeholder="Tuliskan catatan revisi..."
-                      className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-main)]"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={reopenToRevision}
-                      className="px-4 py-2 rounded-xl bg-[var(--st-rev-bg)] text-[var(--st-rev-text)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
-                    >
-                      Kembalikan ke Status Revisi
-                    </button>
-                  </div>
-                )}
-              </section>
-            )}
-
-            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4">
+            <section className="bg-[var(--bg-surface)] border border-[var(--sec-amber-border)] rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-7 h-7 rounded-lg bg-[var(--bg-surface-3)] text-[var(--accent-bright)] inline-flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-lg bg-[var(--sec-amber-solid)] text-[var(--sec-amber-ink)] inline-flex items-center justify-center shrink-0 shadow-sm">
                     <Lightbulb className="w-3.5 h-3.5" />
                   </span>
                   <h2 className="text-sm font-bold tracking-[-0.01em] text-[var(--text-main)]">
                     Reminder Pengerjaan
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--sec-amber-soft)] border border-[var(--sec-amber-border)] text-[11px] font-mono font-semibold tabular-nums text-[var(--sec-amber-text)]">
                     {workTasks.length} poin
                   </span>
                 </div>
@@ -998,29 +1089,97 @@ export default function DtoTicketDetailPage() {
                 <p className="py-2 text-xs text-[var(--text-muted)]">Belum ada reminder pengerjaan.</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {workTasks.map((w, idx) => (
-                    <div
-                      key={w.task_id}
-                      className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 flex items-start justify-between gap-2.5"
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-3)] text-[11px] font-mono font-semibold text-[var(--accent-bright)] shrink-0 mt-0.5">
-                          {String(idx + 1).padStart(2, "0")}
-                        </span>
-                        <p className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed">
-                          {w.title}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTask(w.task_id)}
-                        aria-label={`Hapus reminder ${w.title}`}
-                        className="min-w-7 min-h-7 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--text-danger)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity shrink-0"
+                  {workTasks.map((w, idx) => {
+                    const isEditing = editingTaskId === w.task_id;
+                    return (
+                      <div
+                        key={w.task_id}
+                        className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 space-y-2"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <span className="px-2 py-0.5 rounded-md bg-[var(--sec-amber-soft)] border border-[var(--sec-amber-border)] text-[11px] font-mono font-bold text-[var(--sec-amber-text)] shrink-0 mt-0.5">
+                              {String(idx + 1).padStart(2, "0")}
+                            </span>
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                aria-label={`Edit reminder ${idx + 1}`}
+                                autoFocus
+                                value={editingTaskTitle}
+                                onChange={(e) => {
+                                  setEditingTaskTitle(e.target.value);
+                                  if (editingTaskError) setEditingTaskError("");
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleSaveEditTask(w.task_id);
+                                  } else if (e.key === "Escape") {
+                                    cancelEditTask();
+                                  }
+                                }}
+                                className="flex-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--accent)] px-2.5 py-1 text-xs sm:text-sm text-[var(--text-main)] focus:outline-none min-w-0"
+                              />
+                            ) : (
+                              <p className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed">
+                                {w.title}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={savingTaskEdit}
+                                  onClick={() => handleSaveEditTask(w.task_id)}
+                                  aria-label="Simpan edit reminder"
+                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] hover:brightness-110 disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingTaskEdit}
+                                  onClick={cancelEditTask}
+                                  aria-label="Batal edit reminder"
+                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditTask(w.task_id, w.title)}
+                                  aria-label={`Edit reminder ${w.title}`}
+                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--accent-bright)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTask(w.task_id)}
+                                  aria-label={`Hapus reminder ${w.title}`}
+                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--text-danger)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        {isEditing && editingTaskError && (
+                          <p role="alert" className="text-[11px] font-medium text-[var(--text-danger)] pl-8">
+                            {editingTaskError}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1104,16 +1263,13 @@ export default function DtoTicketDetailPage() {
                           >
                             Query
                           </label>
-                          <div className="flex items-center gap-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 focus-within:border-[var(--accent)] transition-colors">
-                            <Database className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
-                            <input
-                              id="uat-qurl"
-                              value={uatQueryUrl}
-                              onChange={(e) => setUatQueryUrl(e.target.value)}
-                              placeholder="Masukkan link query / dataset..."
-                              className="flex-1 bg-transparent font-mono text-xs tracking-[-0.01em] text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
-                            />
-                          </div>
+                          <MultiLinkInput
+                            id="uat-qurl"
+                            value={uatQueryUrl}
+                            onChange={setUatQueryUrl}
+                            placeholder="Masukkan link query / dataset..."
+                            icon={<Database className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />}
+                          />
                         </div>
 
                         <div className="pt-4 border-t border-[var(--border-subtle)] space-y-1.5">
@@ -1123,16 +1279,13 @@ export default function DtoTicketDetailPage() {
                           >
                             Output
                           </label>
-                          <div className="flex items-center gap-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 focus-within:border-[var(--accent)] transition-colors">
-                            <ExternalLink className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
-                            <input
-                              id="uat-durl"
-                              value={uatOutputUrl}
-                              onChange={(e) => setUatOutputUrl(e.target.value)}
-                              placeholder="Masukkan link hasil / output..."
-                              className="flex-1 bg-transparent font-mono text-xs tracking-[-0.01em] text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
-                            />
-                          </div>
+                          <MultiLinkInput
+                            id="uat-durl"
+                            value={uatOutputUrl}
+                            onChange={setUatOutputUrl}
+                            placeholder="Masukkan link hasil / output..."
+                            icon={<ExternalLink className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />}
+                          />
                         </div>
                       </div>
 
@@ -1181,29 +1334,40 @@ export default function DtoTicketDetailPage() {
                             ))
                           )}
 
-                          <div className="flex items-center gap-2.5 pt-2.5 px-1">
-                            <Plus className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
-                            <input
-                              type="text"
-                              aria-label="Tambah poin checklist UAT"
-                              value={newUatCriterion}
-                              onChange={(e) => setNewUatCriterion(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  handleAddUatCriterion();
-                                }
-                              }}
-                              placeholder="Tambah poin checklist UAT baru (tekan Enter)..."
-                              className="flex-1 bg-transparent text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
-                            />
-                            <button
-                              type="button"
-                              onClick={handleAddUatCriterion}
-                              className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] shrink-0"
-                            >
-                              Tambah
-                            </button>
+                          <div className="pt-2.5 px-1 space-y-1.5">
+                            <div className="flex items-center gap-2.5">
+                              <Plus className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
+                              <input
+                                ref={newUatInputRef}
+                                type="text"
+                                aria-label="Tambah poin checklist UAT"
+                                value={newUatCriterion}
+                                onChange={(e) => {
+                                  setNewUatCriterion(e.target.value);
+                                  if (newUatError) setNewUatError("");
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleAddUatCriterion();
+                                  }
+                                }}
+                                placeholder="Tambah poin checklist UAT baru (tekan Enter)..."
+                                className="flex-1 bg-transparent text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleAddUatCriterion}
+                                className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] shrink-0"
+                              >
+                                Tambah
+                              </button>
+                            </div>
+                            {newUatError && (
+                              <p role="alert" className="text-[11px] font-medium text-[var(--text-danger)] pl-6">
+                                {newUatError}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1262,10 +1426,15 @@ export default function DtoTicketDetailPage() {
               )}
 
             {activeUatItems.length > 0 && (
-              <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-3">
-                <h2 className="text-sm font-bold text-[var(--text-main)]">
-                  Status Checklist UAT (Siklus ke-{ticket.current_uat_cycle})
-                </h2>
+              <section className="bg-[var(--bg-surface)] border border-[var(--sec-emerald-border)] rounded-2xl p-5 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-lg bg-[var(--sec-emerald-solid)] text-[var(--sec-emerald-ink)] inline-flex items-center justify-center shrink-0 shadow-sm">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  </span>
+                  <h2 className="text-sm font-bold text-[var(--text-main)]">
+                    Status Checklist UAT (Siklus ke-{ticket.current_uat_cycle})
+                  </h2>
+                </div>
                 <div className="space-y-2">
                   {activeUatItems.map((u) => {
                     const displayStatus =
@@ -1408,9 +1577,11 @@ export default function DtoTicketDetailPage() {
               </div>
             </section>
 
-            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[var(--accent-bright)]" />
+            <section className="bg-[var(--bg-surface)] border border-[var(--sec-violet-border)] rounded-2xl p-5 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span className="w-7 h-7 rounded-lg bg-[var(--sec-violet-solid)] text-[var(--sec-violet-ink)] inline-flex items-center justify-center shrink-0 shadow-sm">
+                  <Clock className="w-3.5 h-3.5" />
+                </span>
                 <h2 className="text-sm font-bold text-[var(--text-main)]">Timeline Kegiatan</h2>
               </div>
 
@@ -1504,10 +1675,10 @@ export default function DtoTicketDetailPage() {
               {logs.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas tercatat.</p>
               ) : (
-                <ol className="relative border-l border-[var(--border-strong)] ml-2 space-y-3.5 pl-4">
+                <ol className="relative border-l border-[var(--sec-violet-border)] ml-2 space-y-3.5 pl-4">
                   {[...logs].reverse().map((l) => (
                     <li key={l.log_id} className="relative text-xs">
-                      <span className="w-2 h-2 rounded-full bg-[var(--accent-bright)] absolute -left-[21px] top-1.5" />
+                      <span className="w-2 h-2 rounded-full bg-[var(--sec-violet-solid)] absolute -left-[21px] top-1.5" />
                       <p className="font-semibold text-[var(--text-main)]">{l.actor_name}</p>
                       <p className="text-[var(--text-muted)]">{l.note || l.action}</p>
                       <p className="text-[10px] text-[var(--text-subtle)] mt-0.5">
@@ -1521,6 +1692,184 @@ export default function DtoTicketDetailPage() {
           </aside>
         </div>
       </div>
+
+      {/* Modal Update / Maintenance */}
+      {ticket.status === "DONE" && showUpdateForm && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowUpdateForm(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            ref={updateDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-update-title"
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto focus:outline-none shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="modal-update-title" className="text-base font-bold text-[var(--text-main)]">
+                Update / Maintenance
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup popup update"
+                onClick={() => setShowUpdateForm(false)}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveUpdateRecap} className="space-y-3">
+              <div>
+                <label htmlFor="update_month" className="block text-xs text-[var(--text-muted)] mb-1">
+                  Bulan Rekapan
+                </label>
+                <input
+                  id="update_month"
+                  value={updateMonth}
+                  onChange={(e) => setUpdateMonth(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="update_query_url" className="block text-xs text-[var(--text-muted)] mb-1">
+                    Link Query (jika berubah)
+                  </label>
+                  <MultiLinkInput
+                    id="update_query_url"
+                    value={uatQueryUrl}
+                    onChange={setUatQueryUrl}
+                    placeholder="Masukkan link query / dataset..."
+                  />
+                </div>
+                <div>
+                  <label htmlFor="update_output_url" className="block text-xs text-[var(--text-muted)] mb-1">
+                    Link Output (jika berubah)
+                  </label>
+                  <MultiLinkInput
+                    id="update_output_url"
+                    value={uatOutputUrl}
+                    onChange={setUatOutputUrl}
+                    placeholder="Masukkan link hasil / output..."
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="update_desc" className="block text-xs text-[var(--text-muted)] mb-1">
+                  Keterangan Update / Maintenance *
+                </label>
+                <textarea
+                  id="update_desc"
+                  required
+                  rows={3}
+                  value={updateDesc}
+                  onChange={(e) => setUpdateDesc(e.target.value)}
+                  placeholder="Jelaskan update / maintenance yang dilakukan..."
+                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-main)]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowUpdateForm(false)}
+                  className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction}
+                  className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+                >
+                  Simpan Update ke Rekapan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Minta Revisi */}
+      {ticket.status === "DONE" && showReopenForm && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowReopenForm(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            ref={reopenDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-reopen-title"
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-md w-full p-5 space-y-4 focus:outline-none shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="modal-reopen-title" className="text-base font-bold text-[var(--text-main)]">
+                Minta Revisi
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup popup revisi"
+                onClick={() => setShowReopenForm(false)}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="reopen_note" className="block text-xs text-[var(--text-muted)] mb-1">
+                  Catatan Revisi *
+                </label>
+                <textarea
+                  id="reopen_note"
+                  rows={3}
+                  value={reopenNote}
+                  onChange={(e) => setReopenNote(e.target.value)}
+                  placeholder="Tuliskan catatan revisi..."
+                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-main)]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowReopenForm(false)}
+                  className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={reopenToRevision}
+                  className="px-4 py-2 rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-[var(--st-rev-text)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+                >
+                  Kembalikan ke Status Revisi
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah ke Rekapan */}
+      <RecapFormModal
+        open={recapModalOpen}
+        onClose={() => setRecapModalOpen(false)}
+        formState={recapFormState}
+        setFormState={setRecapFormState}
+        onSubmit={handleSaveRecapModal}
+        saving={savingRecap}
+        formError={recapFormError}
+        masterOptions={masterOptions}
+        users={users}
+      />
 
       {toast && (
         <div

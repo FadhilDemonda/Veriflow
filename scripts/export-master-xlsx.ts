@@ -12,6 +12,7 @@ import {
   FORM_OUTPUT_OPTIONS,
   FORM_PAYLOAD_LABELS,
   PRIORITY_OPTIONS,
+  REQUESTER_ROLE_OPTIONS,
   REQUEST_FORM_TYPES,
 } from "../src/lib/form-templates";
 import { SHEET_HEADERS } from "../src/lib/repo/sheets-client";
@@ -306,7 +307,12 @@ async function main() {
         const commonFields: Array<[string, string, string, string]> = [
           ["requester_name", "Nama Pemohon", "text", ""],
           ["requester_wa", "No. WhatsApp", "text", ""],
-          ["requester_role", FORM_PAYLOAD_LABELS.requester_role, "text", ""],
+          [
+            "requester_role",
+            FORM_PAYLOAD_LABELS.requester_role,
+            "select",
+            REQUESTER_ROLE_OPTIONS.join(" | "),
+          ],
           ["unit", "Unit / Instalasi", "select", DEFAULT_UNIT_OPTIONS.join(" | ")],
           ["title", "Judul Permintaan", "text", ""],
           ["goal", FORM_PAYLOAD_LABELS.goal, "textarea", ""],

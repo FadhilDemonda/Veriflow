@@ -11,10 +11,10 @@ const themeInitScript = `
 (function(){
   try {
     var saved = localStorage.getItem('ruang-dto-theme');
-    var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+    var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
     document.documentElement.setAttribute('data-theme', theme);
   } catch (e) {
-    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.setAttribute('data-theme', 'light');
   }
 })();
 `;
@@ -25,7 +25,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" data-theme="dark" suppressHydrationWarning>
+    <html lang="id" data-theme="light" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />

@@ -23,12 +23,13 @@ const FILTER_TABS: Array<{ key: "ALL" | TicketStatus; label: string }> = [
 ];
 
 export default function DtoRequestsPage() {
-  const { loading, user, users, tickets, reload } = useDtoWorkspace();
+  const { loading, error, user, users, tickets, reload } = useDtoWorkspace();
   const [statusFilter, setStatusFilter] = useState<"ALL" | TicketStatus>("SUBMITTED");
   const [picFilter, setPicFilter] = useState<string>("ALL");
   const [dateRange, setDateRange] = useState<DateRange>(() => getCurrentMonthRange());
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [actionError, setActionError] = useState("");
   const [copiedId, setCopiedId] = useState("");
 
   if (loading || !user) {
@@ -55,28 +56,44 @@ export default function DtoRequestsPage() {
   });
 
   async function handleClaimPic(ticket: TicketSummary) {
+    setActionError("");
     setBusyId(ticket.ticket_id);
     try {
-      await fetch(`/api/dto/tickets/${ticket.ticket_id}`, {
+      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ executor_nik: user?.nik, version: ticket.version }),
       });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setActionError(json.error || "Gagal mengambil tugas.");
+        return;
+      }
       await reload();
+    } catch {
+      setActionError("Koneksi bermasalah saat mengambil tugas.");
     } finally {
       setBusyId("");
     }
   }
 
   async function handleStartWork(ticket: TicketSummary) {
+    setActionError("");
     setBusyId(ticket.ticket_id);
     try {
-      await fetch(`/api/dto/tickets/${ticket.ticket_id}/transition`, {
+      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}/transition`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "START_WORK", version: ticket.version }),
       });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setActionError(json.error || "Gagal memulai pengerjaan.");
+        return;
+      }
       await reload();
+    } catch {
+      setActionError("Koneksi bermasalah saat memulai pengerjaan.");
     } finally {
       setBusyId("");
     }
@@ -94,6 +111,11 @@ export default function DtoRequestsPage() {
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb="Request & Proyek">
       <div className="space-y-6">
+        {(error || actionError) ? (
+          <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
+            {actionError || error}
+          </div>
+        ) : null}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Request &amp; Proyek DTO</h1>

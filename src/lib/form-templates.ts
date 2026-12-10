@@ -134,6 +134,14 @@ export const DEFAULT_RECAP_MASTER = {
 
 export const PRIORITY_OPTIONS = ["Tinggi", "Sedang", "Rendah"] as const;
 
+export const REQUESTER_ROLE_OPTIONS = [
+  "Staf",
+  "Koordinator",
+  "Supervisor",
+  "Manajer/ Ka.Instalasi/ Ketua Tim",
+  "Direktur",
+] as const;
+
 export const FORM_FIELD_TYPES = [
   "Teks",
   "Angka",

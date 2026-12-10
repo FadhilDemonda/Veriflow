@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
+import { MultiLinkInput } from "@/components/MultiLinkInput";
 import { DEFAULT_RECAP_MASTER, DEFAULT_UNIT_OPTIONS } from "@/lib/form-templates";
 import type { MasterRecapOptions } from "@/lib/master-data";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
@@ -21,7 +22,7 @@ const DEFAULT_MASTER_OPTIONS: MasterRecapOptions = {
 
 export default function DtoNewTaskPage() {
   const router = useRouter();
-  const { loading, user, users, tickets } = useDtoWorkspace();
+  const { loading, error: workspaceError, user, users, tickets } = useDtoWorkspace();
   const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(DEFAULT_MASTER_OPTIONS);
 
   const [title, setTitle] = useState("");
@@ -133,9 +134,9 @@ export default function DtoNewTaskPage() {
           </Link>
         </div>
 
-        {error ? (
+        {(error || workspaceError) ? (
           <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
-            {error}
+            {error || workspaceError}
           </div>
         ) : null}
 
@@ -317,24 +318,22 @@ export default function DtoNewTaskPage() {
               <label htmlFor="nt-qurl" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
                 Link Query / Dataset
               </label>
-              <input
+              <MultiLinkInput
                 id="nt-qurl"
                 value={queryDocUrl}
-                onChange={(e) => setQueryDocUrl(e.target.value)}
+                onChange={setQueryDocUrl}
                 placeholder="Masukkan link query / dataset..."
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>
             <div>
               <label htmlFor="nt-durl" className="block text-xs font-medium text-[var(--text-muted)] mb-1">
                 Link Output
               </label>
-              <input
+              <MultiLinkInput
                 id="nt-durl"
                 value={deliverableUrl}
-                onChange={(e) => setDeliverableUrl(e.target.value)}
+                onChange={setDeliverableUrl}
                 placeholder="Masukkan link hasil / output..."
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>
           </div>

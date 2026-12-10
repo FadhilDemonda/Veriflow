@@ -3,7 +3,10 @@ import {
   buildWaUatUrl,
   formatRecapCsv,
   formatRecapTsv,
+  joinMultiUrls,
   normalizeWaNumber,
+  parseMultiUrls,
+  safeExternalUrls,
   validateTransition,
 } from "../workflow";
 import type { Ticket, UatItem } from "@/types/domain";
@@ -144,5 +147,21 @@ describe("WhatsApp & Recap formatting", () => {
     const lines = csv.split("\r\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("Bulan,Skala,Unit,Jenis,Judul");
+  });
+
+  it("parses, joins, and sanitizes multi-line URLs", () => {
+    const raw = "  https://a.example.com \n\n http://b.example.com/1 \r\n javascript:alert(1) ";
+    expect(parseMultiUrls(raw)).toEqual([
+      "https://a.example.com",
+      "http://b.example.com/1",
+      "javascript:alert(1)",
+    ]);
+    expect(safeExternalUrls(raw)).toEqual([
+      "https://a.example.com",
+      "http://b.example.com/1",
+    ]);
+    expect(joinMultiUrls([" https://a.example.com ", "", "http://b.example.com/1"])).toBe(
+      "https://a.example.com\nhttp://b.example.com/1"
+    );
   });
 });
