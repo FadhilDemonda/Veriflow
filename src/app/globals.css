@@ -4,6 +4,8 @@
 
 :root,
 [data-theme="dark"] {
+  --font-sans: "Plus Jakarta Sans";
+  --font-mono: "JetBrains Mono";
   --bg-canvas: #050507;
   --bg-gradient:
     radial-gradient(ellipse 65% 55% at 0% 0%, rgba(26, 61, 99, 0.42) 0%, rgba(10, 25, 49, 0.16) 45%, transparent 75%),
