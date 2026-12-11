@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTicketResponseTimes, formatDurationId } from "../response-time";
+import { computeTicketResponseTimes, diffBusinessMs, formatDurationId } from "../response-time";
 import type { TicketLog } from "@/types/domain";
 
 function makeLog(
@@ -205,5 +205,21 @@ describe("computeTicketResponseTimes", () => {
       ["NA", "—", "Ditolak"],
       ["NA", "—", "Ditolak"],
     ]);
+  });
+});
+
+describe("diffBusinessMs", () => {
+  it("skips Saturday and Sunday in WIB", () => {
+    // Friday 2026-12-11 17:00 WIB (10:00Z) -> Monday 2026-12-14 09:00 WIB (02:00Z)
+    // Friday remaining = 7h (17:00..24:00), Sat = 0h, Sun = 0h, Monday = 9h -> total 16h
+    const ms = diffBusinessMs("2026-12-11T10:00:00.000Z", "2026-12-14T02:00:00.000Z");
+    expect(ms).toBe(16 * 3_600_000);
+  });
+
+  it("skips national holidays in INDONESIA_HOLIDAYS (e.g. 2026-12-25)", () => {
+    // Thursday 2026-12-24 12:00 WIB (05:00Z) -> Monday 2026-12-28 12:00 WIB (05:00Z)
+    // Thu = 12h, Fri 25 (Christmas) = 0h, Sat 26 = 0h, Sun 27 = 0h, Mon 28 = 12h -> total 24h
+    const ms = diffBusinessMs("2026-12-24T05:00:00.000Z", "2026-12-28T05:00:00.000Z");
+    expect(ms).toBe(24 * 3_600_000);
   });
 });

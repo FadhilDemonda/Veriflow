@@ -1,4 +1,5 @@
 import type { Ticket, TicketLog } from "@/types/domain";
+import { isHolidayOrWeekend } from "./holidays";
 
 export type ResponseMetricStatus = "DONE" | "PENDING" | "NA";
 
@@ -19,12 +20,51 @@ function validIso(s?: string | null): string | null {
   return Number.isFinite(ms) ? s : null;
 }
 
-function diffMs(start: string | null, end: string | null): number | null {
+const WIB_OFFSET_MS = 7 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+
+function formatWibDateKey(wibMidnightUtcMs: number): { key: string; dayOfWeek: number } {
+  const d = new Date(wibMidnightUtcMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return {
+    key: `${y}-${m}-${day}`,
+    dayOfWeek: d.getUTCDay(),
+  };
+}
+
+export function diffBusinessMs(
+  start: string | null,
+  end: string | null,
+  extraHolidays?: ReadonlySet<string>
+): number | null {
   if (!start || !end) return null;
   const s = Date.parse(start);
   const e = Date.parse(end);
   if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return null;
-  return e - s;
+  if (e === s) return 0;
+
+  const startWib = s + WIB_OFFSET_MS;
+  const endWib = e + WIB_OFFSET_MS;
+  const firstDayWib = Math.floor(startWib / DAY_MS) * DAY_MS;
+  const lastDayWib = Math.floor(endWib / DAY_MS) * DAY_MS;
+
+  let total = 0;
+  for (let dayWib = firstDayWib; dayWib <= lastDayWib; dayWib += DAY_MS) {
+    const { key, dayOfWeek } = formatWibDateKey(dayWib);
+    if (isHolidayOrWeekend(key, dayOfWeek, extraHolidays)) continue;
+    const segStart = Math.max(startWib, dayWib);
+    const segEnd = Math.min(endWib, dayWib + DAY_MS);
+    if (segEnd > segStart) {
+      total += segEnd - segStart;
+    }
+  }
+  return total;
+}
+
+function diffMs(start: string | null, end: string | null): number | null {
+  return diffBusinessMs(start, end);
 }
 
 export function formatDurationId(ms: number): string {
