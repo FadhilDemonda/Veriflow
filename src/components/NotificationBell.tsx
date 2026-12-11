@@ -9,6 +9,7 @@ import {
   Inbox,
   PauseCircle,
   RotateCcw,
+  Trash2,
   UserCheck,
   X,
   XCircle,
@@ -206,6 +207,38 @@ export function NotificationBell() {
     router.push(`/dto/tickets/${item.ticket_id}`);
   }
 
+  async function handleDeleteOne(e: React.MouseEvent, item: UserNotification) {
+    e.stopPropagation();
+    setNotifications((prev) => prev.filter((n) => n.notif_id !== item.notif_id));
+    if (!item.is_read) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    try {
+      await fetch("/api/dto/notifications", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notif_ids: [item.notif_id] }),
+      });
+    } catch {
+      fetchNotifications();
+    }
+  }
+
+  async function handleDeleteAll() {
+    if (notifications.length === 0) return;
+    setNotifications([]);
+    setUnreadCount(0);
+    try {
+      await fetch("/api/dto/notifications", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+    } catch {
+      fetchNotifications();
+    }
+  }
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -238,16 +271,28 @@ export function NotificationBell() {
                 </span>
               )}
             </div>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-bright)] hover:underline"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                Tandai semua dibaca
-              </button>
-            )}
+            <div className="flex items-center gap-2.5">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-bright)] hover:underline"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  Tandai semua dibaca
+                </button>
+              )}
+              {notifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDeleteAll}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--st-rev-text)] hover:underline"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus semua
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="max-h-96 overflow-y-auto divide-y divide-[var(--border-subtle)]">
@@ -263,39 +308,51 @@ export function NotificationBell() {
               notifications.map((item) => {
                 const { Icon, wrap } = getTypeStyle(item.type);
                 return (
-                  <button
+                  <div
                     key={item.notif_id}
-                    type="button"
-                    onClick={() => handleItemClick(item)}
-                    className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors hover:bg-[var(--bg-surface-2)] ${
+                    className={`group flex items-start gap-2 px-4 py-3 transition-colors hover:bg-[var(--bg-surface-2)] ${
                       item.is_read ? "opacity-75" : "bg-[var(--bg-surface-2)]/50"
                     }`}
                   >
-                    <span
-                      className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${wrap}`}
+                    <button
+                      type="button"
+                      onClick={() => handleItemClick(item)}
+                      className="flex-1 min-w-0 text-left flex items-start gap-3"
                     >
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-[var(--text-main)] truncate">
-                          {item.title}
+                      <span
+                        className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${wrap}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-[var(--text-main)] truncate">
+                            {item.title}
+                          </p>
+                          {!item.is_read && (
+                            <span
+                              aria-label="Belum dibaca"
+                              className="w-2 h-2 rounded-full bg-[var(--accent-bright)] shrink-0"
+                            />
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
+                          {item.message}
                         </p>
-                        {!item.is_read && (
-                          <span
-                            aria-label="Belum dibaca"
-                            className="w-2 h-2 rounded-full bg-[var(--accent-bright)] shrink-0"
-                          />
-                        )}
+                        <p className="text-[10px] text-[var(--text-subtle)] mt-1">
+                          {formatRelativeTime(item.created_at)}
+                        </p>
                       </div>
-                      <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
-                        {item.message}
-                      </p>
-                      <p className="text-[10px] text-[var(--text-subtle)] mt-1">
-                        {formatRelativeTime(item.created_at)}
-                      </p>
-                    </div>
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hapus notifikasi ${item.title}`}
+                      onClick={(e) => handleDeleteOne(e, item)}
+                      className="p-1.5 rounded-lg text-[var(--text-subtle)] hover:text-[var(--st-rev-text)] hover:bg-[var(--st-rev-bg)] opacity-70 group-hover:opacity-100 transition shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 );
               })
             )}

@@ -148,6 +148,7 @@ export interface DataRepository {
   ): Promise<{ notifications: UserNotification[]; unread_count: number }>;
   createNotification(input: CreateNotificationInput): Promise<NotificationItem>;
   markNotificationsRead(nik: string, notifIds?: string[]): Promise<number>;
+  deleteNotifications(nik: string, notifIds?: string[]): Promise<number>;
 }
 
 export class ConflictError extends Error {

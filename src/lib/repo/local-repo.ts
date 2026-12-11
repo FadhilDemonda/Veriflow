@@ -776,4 +776,28 @@ export class LocalJsonRepository implements DataRepository {
       return updatedCount;
     });
   }
+
+  async deleteNotifications(nik: string, notifIds?: string[]): Promise<number> {
+    const userNik = nik.trim();
+    if (!userNik) return 0;
+
+    return withLock(async () => {
+      const db = await readDb();
+      const list = db.notifications ?? [];
+      const targetIds = notifIds && notifIds.length > 0 ? new Set(notifIds) : null;
+      let deletedCount = 0;
+
+      db.notifications = list.filter((item) => {
+        if (!isNotificationForUser(item, userNik)) return true;
+        if (targetIds && !targetIds.has(item.notif_id)) return true;
+        deletedCount += 1;
+        return false;
+      });
+
+      if (deletedCount > 0) {
+        await writeDb(db);
+      }
+      return deletedCount;
+    });
+  }
 }

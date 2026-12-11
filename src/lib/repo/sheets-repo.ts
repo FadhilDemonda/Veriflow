@@ -881,4 +881,29 @@ export class GoogleSheetsRepository implements DataRepository {
 
     return updatedCount;
   }
+
+  async deleteNotifications(nik: string, notifIds?: string[]): Promise<number> {
+    const userNik = nik.trim();
+    if (!userNik) return 0;
+
+    const { headers, rows } = await readTabRowsOptional("notifications");
+    if (headers.length === 0) return 0;
+
+    const targetIds = notifIds && notifIds.length > 0 ? new Set(notifIds) : null;
+    const toDelete: number[] = [];
+
+    for (const row of rows) {
+      const item = mapNotification(row.data);
+      if (!isNotificationForUser(item, userNik)) continue;
+      if (targetIds && !targetIds.has(item.notif_id)) continue;
+      toDelete.push(row.rowNumber);
+    }
+
+    toDelete.sort((a, b) => b - a);
+    for (const rowNumber of toDelete) {
+      await deleteTabRow("notifications", rowNumber);
+    }
+
+    return toDelete.length;
+  }
 }
