@@ -1,5 +1,6 @@
 "use client";
 
+import { RuangDtoLogo } from "@/components/RuangDtoLogo";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { Check, Copy, ExternalLink, Paperclip, Plus, Send, Trash2, Upload } from "lucide-react";
@@ -457,9 +458,7 @@ export default function PublicRequestFormPage() {
       <header className="border-b border-[var(--sb-border)] bg-[var(--bg-sidebar)]">
         <div className="max-w-4xl mx-auto px-5 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-xl bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-base">
-              D
-            </span>
+            <RuangDtoLogo className="w-9 h-9 shrink-0" />
             <div>
               <p className="text-base sm:text-lg font-bold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
               <p className="text-xs sm:text-sm text-[var(--sb-muted)]">Form Pengajuan Request Unit</p>

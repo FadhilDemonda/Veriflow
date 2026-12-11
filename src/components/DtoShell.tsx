@@ -1,5 +1,6 @@
 "use client";
 
+import { RuangDtoLogo } from "@/components/RuangDtoLogo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  RefreshCw,
   Search,
   Users,
   X,
@@ -61,6 +63,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   const router = useRouter();
   const [shortcutQuery, setShortcutQuery] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [maxShortcuts, setMaxShortcuts] = useState(8);
   const shortcutsWrapRef = useRef<HTMLDivElement>(null);
   const drawerRef = useDialogA11y(mobileOpen, () => setMobileOpen(false));
@@ -98,6 +101,19 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
     router.refresh();
   }
 
+  async function handleSyncSheets() {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      clearDtoWorkspaceCache();
+      await fetch("/api/dto/workspace", { cache: "no-store" });
+      router.refresh();
+      window.location.reload();
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   const todayFormatted = new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
     day: "numeric",
@@ -110,9 +126,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
       <div className="flex flex-col flex-1 min-h-0 gap-5">
         <div className="flex items-center justify-between px-1 shrink-0">
           <Link href="/dto" className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-sm">
-              D
-            </span>
+            <RuangDtoLogo className="w-8 h-8 shrink-0" />
             <div>
               <p className="text-sm font-bold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
               <p className="text-[11px] text-[var(--sb-muted)]">Workspace Tim</p>
@@ -218,6 +232,16 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
 
       {/* Profil PIC & Logout */}
       <div className="pt-4 border-t border-[var(--sb-border)] space-y-2.5 shrink-0">
+        <button
+          type="button"
+          onClick={handleSyncSheets}
+          disabled={syncing}
+          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[11px] font-medium text-[var(--sb-text)] hover:border-[var(--accent)] disabled:opacity-60 transition-colors"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-bright)] ${syncing ? "animate-spin" : ""}`} />
+          {syncing ? "Menyinkronkan..." : "Sync Data Sheets"}
+        </button>
+
         <div className="flex items-center gap-2.5 px-1">
           <span className="w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0">
             {user.name.slice(0, 2)}

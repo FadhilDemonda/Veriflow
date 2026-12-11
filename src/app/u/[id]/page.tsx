@@ -1,5 +1,6 @@
 "use client";
 
+import { RuangDtoLogo } from "@/components/RuangDtoLogo";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -195,9 +196,7 @@ export default function PublicUatLinkPage() {
       <header className="border-b border-[var(--sb-border)] bg-[var(--bg-sidebar)]">
         <div className="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-sm">
-              D
-            </span>
+            <RuangDtoLogo className="w-7 h-7 shrink-0" />
             <div>
               <p className="text-sm font-semibold text-[var(--sb-text)] leading-tight">
                 {ticket.ticket_id} • Review UAT

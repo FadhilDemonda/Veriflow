@@ -1,5 +1,6 @@
 "use client";
 
+import { RuangDtoLogo } from "@/components/RuangDtoLogo";
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -49,9 +50,7 @@ function DtoLoginForm() {
       <div className="flex-1 flex items-center justify-center py-6">
         <div className="max-w-sm w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-7 space-y-6 shadow-sm">
           <div className="space-y-2 text-center">
-            <span className="w-11 h-11 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] inline-flex items-center justify-center font-bold text-lg mx-auto">
-              D
-            </span>
+            <RuangDtoLogo className="w-11 h-11 mx-auto rounded-xl bg-[var(--bg-sidebar)] p-1.5" />
             <h1 className="text-xl font-bold text-[var(--text-main)]">Login Workspace Tim DTO</h1>
             <p className="text-xs text-[var(--text-muted)]">
               Masuk menggunakan NIK &amp; password akun Tim DTO.
