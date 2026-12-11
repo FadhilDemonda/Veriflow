@@ -83,6 +83,12 @@ export interface UpdateTicketInput {
   status?: Ticket["status"];
   revision_count?: number;
   current_uat_cycle?: number;
+  requester_name?: string;
+  requester_wa?: string;
+  form_type?: string;
+  form_payload?: Record<string, unknown>;
+  attachment_url?: string;
+  attachment_name?: string;
 }
 
 export interface UpdateUserInput {
@@ -110,6 +116,7 @@ export interface DataRepository {
     patch: UpdateTicketInput,
     expectedVersion?: number
   ): Promise<Ticket>;
+  deleteTicket(ticketId: string): Promise<boolean>;
 
   addWorkTask(ticketId: string, title: string, createdByNik: string): Promise<WorkTask>;
   toggleWorkTask(ticketId: string, taskId: string): Promise<WorkTask | null>;

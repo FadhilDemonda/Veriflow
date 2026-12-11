@@ -5,6 +5,7 @@ import { getRepo } from "@/lib/repo";
 import { shouldNotifyPicAssignment } from "@/lib/notifications";
 import { ConflictError } from "@/lib/repo/types";
 import { getMasterUatCriteriaByFormType } from "@/lib/master-data";
+import { getWorkTypeForFormType, summarizeFormPayload } from "@/lib/form-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,12 @@ const patchMetadataSchema = z.object({
   deliverable_url: z.string().trim().optional(),
   executor_nik: z.string().trim().optional(),
   date_str: z.string().trim().optional(),
+  requester_name: z.string().trim().optional(),
+  requester_wa: z.string().trim().optional(),
+  form_type: z.string().trim().optional(),
+  form_payload: z.record(z.unknown()).optional(),
+  attachment_url: z.string().trim().optional(),
+  attachment_name: z.string().trim().optional(),
   version: z.number().int().positive().optional(),
 });
 
@@ -70,21 +77,41 @@ export async function PATCH(
       typeof patch.executor_nik === "string" &&
       patch.executor_nik.trim().length > 0;
 
-    const updated = await repo.updateTicket(
-      id,
-      autoStartWork ? { ...patch, status: "IN_PROGRESS" } : patch,
-      version
-    );
+    const updatePatch: Record<string, unknown> = { ...patch };
+    if (patch.form_type && !patch.work_type) {
+      updatePatch.work_type = getWorkTypeForFormType(patch.form_type);
+    }
+    if (patch.form_payload && !patch.description) {
+      updatePatch.description = summarizeFormPayload(
+        patch.form_type ?? existing.ticket.form_type ?? "",
+        patch.form_payload
+      );
+    }
+    if (autoStartWork) {
+      updatePatch.status = "IN_PROGRESS";
+    }
+
+    const updated = await repo.updateTicket(id, updatePatch, version);
+
+    const picChanged =
+      patch.executor_nik !== undefined &&
+      patch.executor_nik !== existing.ticket.executor_nik;
 
     await repo.appendLog({
       ticket_id: id,
       actor_name: session.name,
-      action: autoStartWork ? "START_WORK" : "UPDATE_PIC",
+      action: autoStartWork
+        ? "START_WORK"
+        : picChanged
+        ? "UPDATE_PIC"
+        : "UPDATE_REQUEST",
       from_status: fromStatus,
       to_status: updated.status,
       note: autoStartWork
         ? `PIC diisi (${updated.executor_nik}) dan status otomatis menjadi Dikerjakan.`
-        : "Memperbarui PIC tiket.",
+        : picChanged
+        ? "Memperbarui PIC tiket."
+        : "Memperbarui isi / detail request.",
     });
 
     if (shouldNotifyPicAssignment(existing.ticket.executor_nik, updated.executor_nik, session.nik)) {
@@ -109,5 +136,25 @@ export async function PATCH(
     }
     console.error("Patch ticket metadata error:", err);
     return NextResponse.json({ error: "Gagal menyimpan metadata." }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  try {
+    const { id } = await context.params;
+    const deleted = await getRepo().deleteTicket(id);
+    if (!deleted) {
+      return NextResponse.json({ error: "Tiket tidak ditemukan." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete ticket error:", err);
+    return NextResponse.json({ error: "Gagal menghapus tiket." }, { status: 500 });
   }
 }

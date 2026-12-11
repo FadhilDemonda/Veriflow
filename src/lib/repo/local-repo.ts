@@ -516,6 +516,23 @@ export class LocalJsonRepository implements DataRepository {
     });
   }
 
+  async deleteTicket(ticketId: string): Promise<boolean> {
+    return withLock(async () => {
+      const db = await readDb();
+      const before = db.tickets.length;
+      db.tickets = db.tickets.filter((t) => t.ticket_id !== ticketId);
+      if (db.tickets.length === before) return false;
+
+      db.workTasks = db.workTasks.filter((w) => w.ticket_id !== ticketId);
+      db.uatItems = db.uatItems.filter((u) => u.ticket_id !== ticketId);
+      if (db.notifications) {
+        db.notifications = db.notifications.filter((n) => n.ticket_id !== ticketId);
+      }
+      await writeDb(db);
+      return true;
+    });
+  }
+
   async addWorkTask(ticketId: string, title: string, createdByNik: string): Promise<WorkTask> {
     return withLock(async () => {
       const db = await readDb();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Calendar,
@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
+import { EditRequestModal } from "@/components/EditRequestModal";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MultiLinkInput } from "@/components/MultiLinkInput";
 import { computeTicketResponseTimes, formatShortTimestampId } from "@/lib/response-time";
@@ -59,6 +60,7 @@ import type { PublicDtoUser, TicketDetail } from "@/types/domain";
 
 export default function DtoTicketDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const ticketId = params.id;
   const { user, users: workspaceUsers, tickets, reload: reloadWorkspace } = useDtoWorkspace();
 
@@ -95,6 +97,10 @@ export default function DtoTicketDetailPage() {
   const [recapModalOpen, setRecapModalOpen] = useState(false);
   const [savingRecap, setSavingRecap] = useState(false);
   const [recapFormError, setRecapFormError] = useState("");
+  const [editRequestOpen, setEditRequestOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingTicket, setDeletingTicket] = useState(false);
+  const deleteDialogRef = useDialogA11y(deleteConfirmOpen, () => setDeleteConfirmOpen(false));
   const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(() => ({
     units: [...DEFAULT_UNIT_OPTIONS],
     ruang_lingkup: [...DEFAULT_RECAP_MASTER.ruang_lingkup],
@@ -687,6 +693,28 @@ export default function DtoTicketDetailPage() {
     setTimeout(() => setCopiedUat(false), 2000);
   }
 
+  async function handleDeleteTicket() {
+    if (!ticket) return;
+    setDeletingTicket(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        notify(json.error || "Gagal menghapus request.");
+        return;
+      }
+      setDeleteConfirmOpen(false);
+      await reloadWorkspace();
+      router.push("/dto/requests");
+    } catch {
+      notify("Koneksi bermasalah saat menghapus request.");
+    } finally {
+      setDeletingTicket(false);
+    }
+  }
+
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb={`${ticket.ticket_id}`}>
       <div className="space-y-6">
@@ -743,6 +771,22 @@ export default function DtoTicketDetailPage() {
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
               Tambah ke Rekapan
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditRequestOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+              Edit Isi
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-xs font-semibold text-[var(--st-rev-text)] hover:brightness-110"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Hapus
             </button>
             <span
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
@@ -1913,6 +1957,75 @@ export default function DtoTicketDetailPage() {
         masterOptions={masterOptions}
         users={users}
       />
+
+      {/* Modal Edit Isi Request */}
+      <EditRequestModal
+        open={editRequestOpen}
+        ticket={ticket}
+        onClose={() => setEditRequestOpen(false)}
+        onSaved={async () => {
+          await Promise.all([loadDetail(), reloadWorkspace()]);
+          notify("Isi request diperbarui.");
+        }}
+      />
+
+      {/* Modal Konfirmasi Hapus Request */}
+      {deleteConfirmOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingTicket) setDeleteConfirmOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            ref={deleteDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-delete-ticket-title"
+            className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-md w-full p-5 space-y-4 focus:outline-none shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="modal-delete-ticket-title" className="text-base font-bold text-[var(--text-main)]">
+                  Hapus Request {ticket.ticket_id}?
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Request <strong>{ticket.title}</strong> beserta checklist reminder dan UAT terkait akan dihapus permanen.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup konfirmasi hapus"
+                disabled={deletingTicket}
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingTicket}
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingTicket}
+                onClick={handleDeleteTicket}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--st-rev-dot)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deletingTicket ? "Menghapus..." : "Ya, Hapus"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

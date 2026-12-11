@@ -577,6 +577,52 @@ export class GoogleSheetsRepository implements DataRepository {
     return updated;
   }
 
+  async deleteTicket(ticketId: string): Promise<boolean> {
+    const { rows } = await readTabRows("tickets");
+    const row = rows.find((r) => r.data.ticket_id === ticketId);
+    if (!row) return false;
+
+    await deleteTabRow("tickets", row.rowNumber);
+
+    // Clean up child rows in descending rowNumber order so indices don't shift
+    const [{ work_tasks, uat_items }, notifications] = await Promise.all([
+      readMultipleTabs(["work_tasks", "uat_items"]),
+      readTabRowsOptional("notifications"),
+    ]);
+
+    const childDeletes: Array<{ tab: "work_tasks" | "uat_items" | "notifications"; rows: number[] }> = [
+      {
+        tab: "work_tasks",
+        rows: work_tasks.rows
+          .filter((r) => r.data.ticket_id === ticketId)
+          .map((r) => r.rowNumber)
+          .sort((a, b) => b - a),
+      },
+      {
+        tab: "uat_items",
+        rows: uat_items.rows
+          .filter((r) => r.data.ticket_id === ticketId)
+          .map((r) => r.rowNumber)
+          .sort((a, b) => b - a),
+      },
+      {
+        tab: "notifications",
+        rows: notifications.rows
+          .filter((r) => r.data.ticket_id === ticketId)
+          .map((r) => r.rowNumber)
+          .sort((a, b) => b - a),
+      },
+    ];
+
+    for (const group of childDeletes) {
+      for (const rowNum of group.rows) {
+        await deleteTabRow(group.tab, rowNum);
+      }
+    }
+
+    return true;
+  }
+
   async addWorkTask(ticketId: string, title: string, createdByNik: string): Promise<WorkTask> {
     const task: WorkTask = {
       task_id: `WT-${crypto.randomBytes(4).toString("hex")}`,
