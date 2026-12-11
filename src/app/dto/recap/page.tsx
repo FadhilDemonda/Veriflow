@@ -94,6 +94,7 @@ export default function DtoRecapPage() {
 
   const [importOpen, setImportOpen] = useState(false);
   const [importQuery, setImportQuery] = useState("");
+  const [importPicFilter, setImportPicFilter] = useState<"MINE" | "ALL">("MINE");
   const importDialogRef = useDialogA11y(importOpen, () => setImportOpen(false));
 
   const loadEntries = useCallback(async () => {
@@ -290,6 +291,9 @@ export default function DtoRecapPage() {
 
   const iq = importQuery.trim().toLowerCase();
   const importCandidates = tickets.filter((t) => {
+    if (importPicFilter === "MINE" && user?.nik && t.executor_nik !== user.nik) {
+      return false;
+    }
     if (!iq) return true;
     return (
       t.title.toLowerCase().includes(iq) ||
@@ -620,15 +624,41 @@ export default function DtoRecapPage() {
               </button>
             </div>
 
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={importQuery}
-                onChange={(e) => setImportQuery(e.target.value)}
-                placeholder="Cari kode tiket, judul, atau unit..."
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] pl-9 pr-3 py-2 text-xs text-[var(--text-main)]"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={importQuery}
+                  onChange={(e) => setImportQuery(e.target.value)}
+                  placeholder="Cari kode tiket, judul, atau unit..."
+                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] pl-9 pr-3 py-2 text-xs text-[var(--text-main)]"
+                />
+              </div>
+              <div className="inline-flex rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] p-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setImportPicFilter("MINE")}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                    importPicFilter === "MINE"
+                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                  }`}
+                >
+                  PIC Saya
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportPicFilter("ALL")}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                    importPicFilter === "ALL"
+                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                  }`}
+                >
+                  Semuanya
+                </button>
+              </div>
             </div>
 
             <div className="overflow-y-auto space-y-2 pr-1">
