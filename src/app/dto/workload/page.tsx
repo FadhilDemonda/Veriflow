@@ -31,20 +31,21 @@ const STATUS_BADGE_CLASSES: Record<TicketStatus, string> = {
 const UNFINISHED_STATUSES = new Set<TicketStatus>(["IN_PROGRESS", "UAT_REVIEW", "REVISION"]);
 
 function WorkloadDonut({
-  done,
-  unfinished,
+  segments,
+  total,
+  label = "task",
   size = 76,
 }: {
-  done: number;
-  unfinished: number;
+  segments: Array<{ value: number; color: string }>;
+  total: number;
+  label?: string;
   size?: number;
 }) {
-  const total = done + unfinished;
   const strokeWidth = 9;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const doneLen = total > 0 ? (done / total) * circumference : 0;
-  const unfinishedLen = total > 0 ? (unfinished / total) * circumference : 0;
+
+  let cumulativeOffset = 0;
 
   return (
     <div
@@ -60,38 +61,33 @@ function WorkloadDonut({
           stroke="var(--bg-surface-2)"
           strokeWidth={strokeWidth}
         />
-        {total > 0 && unfinished > 0 && (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke="var(--st-prog-dot)"
-            strokeWidth={strokeWidth}
-            strokeDasharray={`${unfinishedLen} ${circumference}`}
-            strokeDashoffset={0}
-            strokeLinecap="butt"
-          />
-        )}
-        {total > 0 && done > 0 && (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke="var(--st-done-dot)"
-            strokeWidth={strokeWidth}
-            strokeDasharray={`${doneLen} ${circumference}`}
-            strokeDashoffset={-unfinishedLen}
-            strokeLinecap="butt"
-          />
-        )}
+        {total > 0 &&
+          segments.map((seg, idx) => {
+            if (seg.value <= 0) return null;
+            const len = (seg.value / total) * circumference;
+            const offset = -cumulativeOffset;
+            cumulativeOffset += len;
+            return (
+              <circle
+                key={idx}
+                cx={size / 2}
+                cy={size / 2}
+                r={radius}
+                fill="none"
+                stroke={seg.color}
+                strokeWidth={strokeWidth}
+                strokeDasharray={`${len} ${circumference}`}
+                strokeDashoffset={offset}
+                strokeLinecap="butt"
+              />
+            );
+          })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
         <span className="text-base font-extrabold text-[var(--text-main)] tabular-nums">
           {total}
         </span>
-        <span className="text-[9px] font-medium text-[var(--text-muted)] mt-0.5">task</span>
+        <span className="text-[9px] font-medium text-[var(--text-muted)] mt-0.5">{label}</span>
       </div>
     </div>
   );
@@ -161,10 +157,36 @@ export default function DtoWorkloadPage() {
     return { submitted, onHold, rejected, unfinished, done };
   }, [filteredTickets]);
 
+  const recapPillarTotals = useMemo(() => {
+    let digital = 0;
+    let digitisasi = 0;
+    let manual = 0;
+    let kosong = 0;
+    for (const e of filteredRecaps) {
+      const p = (e.pillar ?? "").trim().toUpperCase();
+      if (p === "DIGITAL") digital += 1;
+      else if (p === "DIGITISASI") digitisasi += 1;
+      else if (p === "MANUAL") manual += 1;
+      else kosong += 1;
+    }
+    return { digital, digitisasi, manual, kosong };
+  }, [filteredRecaps]);
+
   const workloadByUser = useMemo(() => {
     if (sourceMode === "RECAP") {
       return activeUsers.map((u) => {
         const userRecaps = filteredRecaps.filter((e) => e.executor_nik === u.nik);
+        let digital = 0;
+        let digitisasi = 0;
+        let manual = 0;
+        let kosong = 0;
+        for (const e of userRecaps) {
+          const p = (e.pillar ?? "").trim().toUpperCase();
+          if (p === "DIGITAL") digital += 1;
+          else if (p === "DIGITISASI") digitisasi += 1;
+          else if (p === "MANUAL") manual += 1;
+          else kosong += 1;
+        }
         return {
           user: u,
           unfinishedItems: [] as TicketSummary[],
@@ -173,8 +195,12 @@ export default function DtoWorkloadPage() {
           inProgress: 0,
           uatReview: 0,
           revision: 0,
-          doneCount: userRecaps.length,
-          unfinishedCount: 0,
+          digital,
+          digitisasi,
+          manual,
+          kosong,
+          doneCount: digital,
+          unfinishedCount: digitisasi,
           total: userRecaps.length,
         };
       });
@@ -207,6 +233,10 @@ export default function DtoWorkloadPage() {
         inProgress,
         uatReview,
         revision,
+        digital: 0,
+        digitisasi: 0,
+        manual: 0,
+        kosong: 0,
         doneCount: doneItems.length,
         unfinishedCount: unfinishedItems.length,
         total: unfinishedItems.length + doneItems.length,
@@ -309,13 +339,7 @@ export default function DtoWorkloadPage() {
         </section>
 
         {/* Card Ringkasan Terpisah: Status Request Non-Workload + Total Workload */}
-        <section
-          className={`grid gap-3 ${
-            sourceMode === "RECAP"
-              ? "grid-cols-1 sm:grid-cols-2"
-              : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
-          }`}
-        >
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {(sourceMode === "RECAP"
             ? [
                 {
@@ -326,11 +350,32 @@ export default function DtoWorkloadPage() {
                     "bg-[var(--st-req-bg)] text-[var(--st-req-text)] border border-[var(--st-req-border)]",
                 },
                 {
-                  label: "Selesai (Tim)",
-                  val: filteredRecaps.length,
+                  label: "Digital",
+                  val: recapPillarTotals.digital,
                   icon: CheckCircle2,
                   iconWrap:
                     "bg-[var(--st-done-bg)] text-[var(--st-done-text)] border border-[var(--st-done-border)]",
+                },
+                {
+                  label: "Digitisasi",
+                  val: recapPillarTotals.digitisasi,
+                  icon: Clock,
+                  iconWrap:
+                    "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)] border border-[var(--st-prog-border)]",
+                },
+                {
+                  label: "Manual",
+                  val: recapPillarTotals.manual,
+                  icon: PauseCircle,
+                  iconWrap:
+                    "bg-[var(--st-hold-bg)] text-[var(--st-hold-text)] border border-[var(--st-hold-border)]",
+                },
+                {
+                  label: "Kosong",
+                  val: recapPillarTotals.kosong,
+                  icon: XCircle,
+                  iconWrap:
+                    "bg-[var(--bg-surface-2)] text-[var(--text-muted)] border border-[var(--border-subtle)]",
                 },
               ]
             : [
@@ -401,25 +446,46 @@ export default function DtoWorkloadPage() {
                 Perbandingan Workload per Anggota
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Perbandingan jumlah task Belum Selesai dan Selesai antar anggota tim.
+                {sourceMode === "RECAP"
+                  ? "Perbandingan pilar Digitalisasi (Digital, Digitisasi, Manual, Kosong) antar anggota tim."
+                  : "Perbandingan jumlah task Belum Selesai dan Selesai antar anggota tim."}
               </p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-prog-dot)]" />
-                Belum Selesai
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-done-dot)]" />
-                Selesai
-              </span>
-            </div>
+            {sourceMode === "RECAP" ? (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-done-dot)]" />
+                  Digital
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-prog-dot)]" />
+                  Digitisasi
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-hold-dot)]" />
+                  Manual
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--text-subtle)]" />
+                  Kosong
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-prog-dot)]" />
+                  Belum Selesai
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--st-done-dot)]" />
+                  Selesai
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2.5">
             {workloadByUser.map((w) => {
-              const unfinishedPct = (w.unfinishedCount / maxUserTotal) * 100;
-              const donePctBar = (w.doneCount / maxUserTotal) * 100;
               const selected = w.user.nik === effectiveSelectedNik;
 
               return (
@@ -436,30 +502,70 @@ export default function DtoWorkloadPage() {
                   <span className="w-24 sm:w-32 text-xs font-semibold text-[var(--text-main)] truncate shrink-0">
                     {w.user.name}
                   </span>
-                  <div className="flex-1 h-5 rounded-lg bg-[var(--bg-surface-2)] overflow-hidden flex">
-                    {w.unfinishedCount > 0 && (
-                      <div
-                        title={`Belum Selesai: ${w.unfinishedCount}`}
-                        className="h-full bg-[var(--st-prog-dot)] transition-all"
-                        style={{ width: `${unfinishedPct}%` }}
-                      />
-                    )}
-                    {w.doneCount > 0 && (
-                      <div
-                        title={`Selesai: ${w.doneCount}`}
-                        className="h-full bg-[var(--st-done-dot)] transition-all"
-                        style={{ width: `${donePctBar}%` }}
-                      />
-                    )}
-                  </div>
-                  <span className="w-24 text-right text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
-                    <strong className="text-[var(--st-prog-text)]">
-                      {w.unfinishedCount}
-                    </strong>{" "}
-                    /{" "}
-                    <strong className="text-[var(--st-done-text)]">{w.doneCount}</strong>{" "}
-                    <span className="text-[var(--text-subtle)]">({w.total})</span>
-                  </span>
+                  {sourceMode === "RECAP" ? (
+                    <>
+                      <div className="flex-1 h-5 rounded-lg bg-[var(--bg-surface-2)] overflow-hidden flex">
+                        {w.digital > 0 && (
+                          <div
+                            title={`Digital: ${w.digital}`}
+                            className="h-full bg-[var(--st-done-dot)] transition-all"
+                            style={{ width: `${(w.digital / maxUserTotal) * 100}%` }}
+                          />
+                        )}
+                        {w.digitisasi > 0 && (
+                          <div
+                            title={`Digitisasi: ${w.digitisasi}`}
+                            className="h-full bg-[var(--st-prog-dot)] transition-all"
+                            style={{ width: `${(w.digitisasi / maxUserTotal) * 100}%` }}
+                          />
+                        )}
+                        {w.manual > 0 && (
+                          <div
+                            title={`Manual: ${w.manual}`}
+                            className="h-full bg-[var(--st-hold-dot)] transition-all"
+                            style={{ width: `${(w.manual / maxUserTotal) * 100}%` }}
+                          />
+                        )}
+                        {w.kosong > 0 && (
+                          <div
+                            title={`Kosong: ${w.kosong}`}
+                            className="h-full bg-[var(--text-subtle)] transition-all"
+                            style={{ width: `${(w.kosong / maxUserTotal) * 100}%` }}
+                          />
+                        )}
+                      </div>
+                      <span className="w-24 text-right text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
+                        <strong className="text-[var(--text-main)]">{w.total}</strong> rekapan
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex-1 h-5 rounded-lg bg-[var(--bg-surface-2)] overflow-hidden flex">
+                        {w.unfinishedCount > 0 && (
+                          <div
+                            title={`Belum Selesai: ${w.unfinishedCount}`}
+                            className="h-full bg-[var(--st-prog-dot)] transition-all"
+                            style={{ width: `${(w.unfinishedCount / maxUserTotal) * 100}%` }}
+                          />
+                        )}
+                        {w.doneCount > 0 && (
+                          <div
+                            title={`Selesai: ${w.doneCount}`}
+                            className="h-full bg-[var(--st-done-dot)] transition-all"
+                            style={{ width: `${(w.doneCount / maxUserTotal) * 100}%` }}
+                          />
+                        )}
+                      </div>
+                      <span className="w-24 text-right text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
+                        <strong className="text-[var(--st-prog-text)]">
+                          {w.unfinishedCount}
+                        </strong>{" "}
+                        /{" "}
+                        <strong className="text-[var(--st-done-text)]">{w.doneCount}</strong>{" "}
+                        <span className="text-[var(--text-subtle)]">({w.total})</span>
+                      </span>
+                    </>
+                  )}
                 </button>
               );
             })}
@@ -519,54 +625,108 @@ export default function DtoWorkloadPage() {
                   </div>
 
                   {/* Donut Pie Chart + Highlight Jumlah Task */}
-                  <div className="flex items-center gap-3.5">
-                    <WorkloadDonut
-                      done={w.doneCount}
-                      unfinished={w.unfinishedCount}
-                    />
-                    <div className="flex-1 grid grid-cols-2 gap-2">
-                      <div className="rounded-xl bg-[var(--st-prog-bg)] border border-[var(--st-prog-border)] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[var(--st-prog-text)]">
-                          Belum Selesai
-                        </p>
-                        <p className="text-xl font-extrabold text-[var(--st-prog-text)] leading-tight mt-0.5 tabular-nums">
-                          {w.unfinishedCount}
-                        </p>
+                  {sourceMode === "RECAP" ? (
+                    <>
+                      <div className="flex items-center gap-3.5">
+                        <WorkloadDonut
+                          total={w.total}
+                          label="rekapan"
+                          segments={[
+                            { value: w.digital, color: "var(--st-done-dot)" },
+                            { value: w.digitisasi, color: "var(--st-prog-dot)" },
+                            { value: w.manual, color: "var(--st-hold-dot)" },
+                            { value: w.kosong, color: "var(--text-subtle)" },
+                          ]}
+                        />
+                        <div className="flex-1 grid grid-cols-2 gap-1.5">
+                          <div className="rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] px-2.5 py-1.5">
+                            <p className="text-[10px] font-medium text-[var(--st-done-text)]">
+                              Digital
+                            </p>
+                            <p className="text-base font-extrabold text-[var(--st-done-text)] leading-tight tabular-nums">
+                              {w.digital}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-[var(--st-prog-bg)] border border-[var(--st-prog-border)] px-2.5 py-1.5">
+                            <p className="text-[10px] font-medium text-[var(--st-prog-text)]">
+                              Digitisasi
+                            </p>
+                            <p className="text-base font-extrabold text-[var(--st-prog-text)] leading-tight tabular-nums">
+                              {w.digitisasi}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] px-2.5 py-1.5">
+                            <p className="text-[10px] font-medium text-[var(--st-hold-text)]">
+                              Manual
+                            </p>
+                            <p className="text-base font-extrabold text-[var(--st-hold-text)] leading-tight tabular-nums">
+                              {w.manual}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-2.5 py-1.5">
+                            <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                              Kosong
+                            </p>
+                            <p className="text-base font-extrabold text-[var(--text-main)] leading-tight tabular-nums">
+                              {w.kosong}
+                            </p>
+                          </div>
+                        </div>
                       </div>
-                      <div className="rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[var(--st-done-text)]">Selesai</p>
-                        <p className="text-xl font-extrabold text-[var(--st-done-text)] leading-tight mt-0.5 tabular-nums">
-                          {w.doneCount}
-                        </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-3.5">
+                        <WorkloadDonut
+                          total={w.total}
+                          label="task"
+                          segments={[
+                            { value: w.unfinishedCount, color: "var(--st-prog-dot)" },
+                            { value: w.doneCount, color: "var(--st-done-dot)" },
+                          ]}
+                        />
+                        <div className="flex-1 grid grid-cols-2 gap-2">
+                          <div className="rounded-xl bg-[var(--st-prog-bg)] border border-[var(--st-prog-border)] px-3 py-2">
+                            <p className="text-[10px] font-medium text-[var(--st-prog-text)]">
+                              Belum Selesai
+                            </p>
+                            <p className="text-xl font-extrabold text-[var(--st-prog-text)] leading-tight mt-0.5 tabular-nums">
+                              {w.unfinishedCount}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] px-3 py-2">
+                            <p className="text-[10px] font-medium text-[var(--st-done-text)]">
+                              Selesai
+                            </p>
+                            <p className="text-xl font-extrabold text-[var(--st-done-text)] leading-tight mt-0.5 tabular-nums">
+                              {w.doneCount}
+                            </p>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Breakdown */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">
-                    {sourceMode === "RECAP" ? (
-                      <span>Sumber: Rekapan DTO</span>
-                    ) : (
-                      <span>
-                        Dikerjakan: <strong>{w.inProgress}</strong> • UAT:{" "}
-                        <strong>{w.uatReview}</strong> • Revisi:{" "}
-                        <strong>{w.revision}</strong>
-                      </span>
-                    )}
-                    <span
-                      className={`px-2 py-0.5 rounded-full border font-mono text-[11px] font-bold ${
-                        w.total === 0
-                          ? "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
-                          : donePct >= 70
-                            ? "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
-                            : donePct >= 40
-                              ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
-                              : "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
-                      }`}
-                    >
-                      {donePct}% selesai
-                    </span>
-                  </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">
+                        <span>
+                          Dikerjakan: <strong>{w.inProgress}</strong> • UAT:{" "}
+                          <strong>{w.uatReview}</strong> • Revisi:{" "}
+                          <strong>{w.revision}</strong>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border font-mono text-[11px] font-bold ${
+                            w.total === 0
+                              ? "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                              : donePct >= 70
+                                ? "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
+                                : donePct >= 40
+                                  ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                                  : "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+                          }`}
+                        >
+                          {donePct}% selesai
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </button>
               );
             })}
