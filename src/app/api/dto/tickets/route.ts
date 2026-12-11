@@ -105,13 +105,15 @@ export async function POST(req: Request) {
 
     if (shouldNotifyPicAssignment("", ticket.executor_nik, session.nik)) {
       try {
+        const picUser = (await repo.listUsers()).find((u) => u.nik === ticket.executor_nik);
+        const picName = picUser?.name || ticket.executor_nik;
         await repo.createNotification({
           type: "PIC_ASSIGNED",
           ticket_id: ticket.ticket_id,
-          recipient_nik: ticket.executor_nik,
+          recipient_nik: "ALL",
           actor_name: session.name,
           title: "Ditunjuk sebagai PIC",
-          message: `${session.name} menunjuk Anda sebagai PIC untuk #${ticket.ticket_id} — ${ticket.title}`,
+          message: `${session.name} menunjuk ${picName} sebagai PIC untuk #${ticket.ticket_id} — ${ticket.title}`,
         });
       } catch (err) {
         console.error("Create notification error:", err);

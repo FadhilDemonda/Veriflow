@@ -28,16 +28,18 @@ export default function DtoTodayPage() {
     );
   }
 
-  const datedTickets = tickets.filter((t) => {
-    if (!isTicketInDateRange(t, dateRange)) return false;
+  const dateFilteredTickets = tickets.filter((t) => isTicketInDateRange(t, dateRange));
+  const picFilteredTickets = dateFilteredTickets.filter((t) => {
     if (picFilter === "MINE" && t.executor_nik !== user.nik) return false;
     if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
     return true;
   });
 
-  const revisionList = datedTickets.filter((t) => t.status === "REVISION");
-  const inProgressList = datedTickets.filter((t) => t.status === "IN_PROGRESS");
-  const requestList = datedTickets.filter((t) => t.status === "SUBMITTED");
+  const inProgressLabel = picFilter === "MINE" ? "Tugas Saya" : "Dikerjakan";
+
+  const requestList = dateFilteredTickets.filter((t) => t.status === "SUBMITTED");
+  const inProgressList = picFilteredTickets.filter((t) => t.status === "IN_PROGRESS");
+  const revisionList = picFilteredTickets.filter((t) => t.status === "REVISION");
 
   async function handleClaimPic(ticket: TicketSummary) {
     setActionError("");
@@ -107,8 +109,11 @@ export default function DtoTodayPage() {
       badgeClass: "bg-[var(--st-req-bg)] border-[var(--st-req-border)] text-[var(--st-req-text)]",
     },
     {
-      title: "Dikerjakan",
-      emptyText: "Tidak ada tiket berstatus Dikerjakan pada rentang tanggal ini.",
+      title: inProgressLabel,
+      emptyText:
+        picFilter === "MINE"
+          ? "Tidak ada tugas aktif Anda pada rentang tanggal ini."
+          : "Tidak ada tiket berstatus Dikerjakan pada rentang tanggal ini.",
       items: inProgressList,
       dotClass: "bg-[var(--st-prog-dot)]",
       badgeClass: "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]",
@@ -138,7 +143,7 @@ export default function DtoTodayPage() {
                 Halo, {user.full_name}
               </h1>
               <p className="text-sm text-[var(--text-muted)] mt-1">
-                Fokus pekerjaan aktif hari ini: Request, Dikerjakan, dan Revisi.
+                Fokus pekerjaan aktif hari ini: Request, {inProgressLabel}, dan Revisi.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -166,7 +171,7 @@ export default function DtoTodayPage() {
                 iconWrap: "bg-[var(--st-req-bg)] text-[var(--st-req-text)] border border-[var(--st-req-border)]",
               },
               {
-                label: "Dikerjakan",
+                label: inProgressLabel,
                 val: inProgressList.length,
                 icon: Clock,
                 iconWrap: "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)] border border-[var(--st-prog-border)]",

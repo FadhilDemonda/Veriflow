@@ -35,6 +35,7 @@
   --accent-bright: #4a7fa7;
   --accent-ink: #f6fafd;
   --notch-bg: #eef5fc;
+  --ticket-perforation-border: var(--border-strong);
 
   --st-req-bg: #eef2ff;
   --st-req-border: #a5b4fc;
@@ -136,6 +137,7 @@
   --accent-bright: #7cb4dc;
   --accent-ink: #ffffff;
   --notch-bg: #05070c;
+  --ticket-perforation-border: rgba(255, 255, 255, 0.75);
 
   --st-req-bg: #1e1b4b;
   --st-req-border: #6366f1;
@@ -281,7 +283,7 @@ textarea:focus-visible {
 
 .ticket-perforation {
   position: relative;
-  border-top: 1.5px dashed var(--border-subtle);
+  border-top: 1.5px dashed var(--ticket-perforation-border);
   margin: 0 -18px;
   padding: 14px 18px 0;
 }

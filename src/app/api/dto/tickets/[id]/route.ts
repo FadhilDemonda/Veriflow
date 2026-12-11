@@ -116,13 +116,15 @@ export async function PATCH(
 
     if (shouldNotifyPicAssignment(existing.ticket.executor_nik, updated.executor_nik, session.nik)) {
       try {
+        const picUser = (await repo.listUsers()).find((u) => u.nik === updated.executor_nik);
+        const picName = picUser?.name || updated.executor_nik;
         await repo.createNotification({
           type: "PIC_ASSIGNED",
           ticket_id: updated.ticket_id,
-          recipient_nik: updated.executor_nik,
+          recipient_nik: "ALL",
           actor_name: session.name,
           title: "Ditunjuk sebagai PIC",
-          message: `${session.name} menunjuk Anda sebagai PIC untuk #${updated.ticket_id} — ${updated.title}`,
+          message: `${session.name} menunjuk ${picName} sebagai PIC untuk #${updated.ticket_id} — ${updated.title}`,
         });
       } catch (err) {
         console.error("Create notification error:", err);

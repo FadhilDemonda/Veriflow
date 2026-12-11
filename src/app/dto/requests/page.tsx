@@ -44,8 +44,10 @@ export default function DtoRequestsPage() {
   const filtered = tickets.filter((t) => {
     if (!isTicketInDateRange(t, dateRange)) return false;
     if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
-    if (picFilter === "MINE" && t.executor_nik !== user.nik) return false;
-    if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
+    if (t.status !== "SUBMITTED") {
+      if (picFilter === "MINE" && t.executor_nik !== user.nik) return false;
+      if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
+    }
     if (!q) return true;
     return (
       t.title.toLowerCase().includes(q) ||
@@ -136,6 +138,8 @@ export default function DtoRequestsPage() {
           <div role="tablist" aria-label="Filter status" className="flex flex-wrap gap-1.5">
             {FILTER_TABS.map((tab) => {
               const active = statusFilter === tab.key;
+              const tabLabel =
+                tab.key === "IN_PROGRESS" && picFilter === "MINE" ? "Tugas Saya" : tab.label;
               return (
                 <button
                   key={tab.key}
@@ -149,7 +153,7 @@ export default function DtoRequestsPage() {
                       : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-main)]"
                   }`}
                 >
-                  {tab.label}
+                  {tabLabel}
                 </button>
               );
             })}

@@ -52,7 +52,7 @@ describe("shouldNotifyPicAssignment", () => {
 });
 
 describe("isNotificationForUser & toUserNotifications", () => {
-  it("filters relevant items, sorts newest first, counts unread, and respects limit", () => {
+  it("shows all notifications globally, sorts newest first, counts unread per user, and respects limit", () => {
     const items: NotificationItem[] = [
       makeNotif({
         notif_id: "N1",
@@ -83,11 +83,11 @@ describe("isNotificationForUser & toUserNotifications", () => {
       }),
     ];
 
-    expect(isNotificationForUser(items[1], "10884")).toBe(false);
-    expect(isNotificationForUser(items[0], "10884")).toBe(true);
+    expect(isNotificationForUser(items[1], "10884")).toBe(true);
+    expect(isNotificationForUser(items[0], "")).toBe(false);
 
     const res = toUserNotifications(items, "10884", 2);
-    expect(res.unread_count).toBe(2);
+    expect(res.unread_count).toBe(3);
     expect(res.notifications.map((n) => [n.notif_id, n.is_read])).toEqual([
       ["N4", false],
       ["N3", false],

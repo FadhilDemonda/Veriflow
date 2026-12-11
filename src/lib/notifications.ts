@@ -20,13 +20,10 @@ export function addReadByNik(raw: string, nik: string): string {
 }
 
 export function isNotificationForUser(
-  item: Pick<NotificationItem, "recipient_nik">,
+  _item: Pick<NotificationItem, "recipient_nik">,
   nik: string
 ): boolean {
-  const target = item.recipient_nik.trim();
-  const userNik = nik.trim();
-  if (!userNik) return false;
-  return target === "ALL" || target === userNik;
+  return nik.trim().length > 0;
 }
 
 export function shouldNotifyPicAssignment(
