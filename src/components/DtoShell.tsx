@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Activity,
   BarChart3,
   CalendarCheck,
   ClipboardList,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { href: "/dto", label: "Hari Ini", icon: CalendarCheck, exact: true },
   { href: "/dto/verifikasi", label: "Verifikasi", icon: Inbox, exact: false },
   { href: "/dto/kanban", label: "Kanban", icon: FolderKanban, exact: false },
+  { href: "/dto/workload", label: "Workload", icon: Activity, exact: false },
   { href: "/dto/recap", label: "Rekapan DTO", icon: FileSpreadsheet, exact: false },
   { href: "/dto/users", label: "Tim DTO", icon: Users, exact: false },
 ];
