@@ -1,3 +1,5 @@
+import { readFile, writeFile, mkdir } from "fs/promises";
+import path from "path";
 import { getUnitOptionsFromExcel } from "./excel-units";
 import {
   DATA_FORMAT_OPTIONS,
@@ -12,7 +14,13 @@ import {
   getDefaultUatCriteriaForFormType,
   getDefaultWorkTasksForFormType,
 } from "./form-templates";
-import { readTabRowsOptional, type SheetRowRecord } from "./repo/sheets-client";
+import {
+  appendTabRow,
+  deleteTabRow,
+  readTabRowsOptional,
+  updateTabRow,
+  type SheetRowRecord,
+} from "./repo/sheets-client";
 
 export interface MasterFormTypeOption {
   value: string;
@@ -250,6 +258,35 @@ export function parseRecapMasterFromSheet(
   };
 }
 
+const LOCAL_MASTER_RECAP_PATH = path.join(process.cwd(), "data", "master-recap.json");
+
+type EditableMasterRecapKey =
+  | "ruang_lingkup"
+  | "jenis_kegiatan"
+  | "digitalisasi"
+  | "jenis_digital"
+  | "analisis";
+
+const EDITABLE_MASTER_KEYS: EditableMasterRecapKey[] = [
+  "ruang_lingkup",
+  "jenis_kegiatan",
+  "digitalisasi",
+  "jenis_digital",
+  "analisis",
+];
+
+function cleanMasterList(items: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const val = raw.trim();
+    if (!val || seen.has(val)) continue;
+    seen.add(val);
+    out.push(val);
+  }
+  return out;
+}
+
 export async function getMasterRecapOptions(): Promise<MasterRecapOptions> {
   if (process.env.DATA_SOURCE === "sheets") {
     const [units, recapSheet] = await Promise.all([
@@ -259,5 +296,78 @@ export async function getMasterRecapOptions(): Promise<MasterRecapOptions> {
     return parseRecapMasterFromSheet(recapSheet.rows, units);
   }
   const units = await getUnitOptionsFromExcel();
-  return parseRecapMasterFromSheet([], units);
+  try {
+    const raw = await readFile(LOCAL_MASTER_RECAP_PATH, "utf-8");
+    const parsed = JSON.parse(raw) as Partial<Record<EditableMasterRecapKey, string[]>>;
+    return {
+      units,
+      ruang_lingkup: parsed.ruang_lingkup?.length ? parsed.ruang_lingkup : [...DEFAULT_RECAP_MASTER.ruang_lingkup],
+      jenis_kegiatan: parsed.jenis_kegiatan?.length ? parsed.jenis_kegiatan : [...DEFAULT_RECAP_MASTER.jenis_kegiatan],
+      digitalisasi: parsed.digitalisasi?.length ? parsed.digitalisasi : [...DEFAULT_RECAP_MASTER.digitalisasi],
+      jenis_digital: parsed.jenis_digital?.length ? parsed.jenis_digital : [...DEFAULT_RECAP_MASTER.jenis_digital],
+      analisis: parsed.analisis?.length ? parsed.analisis : [...DEFAULT_RECAP_MASTER.analisis],
+    };
+  } catch {
+    return parseRecapMasterFromSheet([], units);
+  }
+}
+
+export async function saveMasterRecapOptions(
+  input: Partial<Record<EditableMasterRecapKey, string[]>>
+): Promise<MasterRecapOptions> {
+  const current = await getMasterRecapOptions();
+  const next: Record<EditableMasterRecapKey, string[]> = {
+    ruang_lingkup: input.ruang_lingkup ? cleanMasterList(input.ruang_lingkup) : current.ruang_lingkup,
+    jenis_kegiatan: input.jenis_kegiatan ? cleanMasterList(input.jenis_kegiatan) : current.jenis_kegiatan,
+    digitalisasi: input.digitalisasi ? cleanMasterList(input.digitalisasi) : current.digitalisasi,
+    jenis_digital: input.jenis_digital ? cleanMasterList(input.jenis_digital) : current.jenis_digital,
+    analisis: input.analisis ? cleanMasterList(input.analisis) : current.analisis,
+  };
+
+  if (process.env.DATA_SOURCE === "sheets") {
+    const existing = await readTabRowsOptional("MASTER_REKAP");
+    const maxLen = Math.max(
+      next.ruang_lingkup.length,
+      next.jenis_kegiatan.length,
+      next.digitalisasi.length,
+      next.jenis_digital.length,
+      next.analisis.length,
+      0
+    );
+
+    const buildRow = (i: number): Record<string, string> => {
+      const row: Record<string, string> = {};
+      for (const k of EDITABLE_MASTER_KEYS) {
+        row[k] = next[k][i] ?? "";
+      }
+      return row;
+    };
+
+    const existingCount = existing.rows.length;
+    const overlap = Math.min(existingCount, maxLen);
+
+    const headers = existing.headers.length > 0 ? existing.headers : [...EDITABLE_MASTER_KEYS];
+
+    for (let i = 0; i < overlap; i++) {
+      await updateTabRow("MASTER_REKAP", existing.rows[i].rowNumber, headers, buildRow(i));
+    }
+    for (let i = overlap; i < maxLen; i++) {
+      await appendTabRow("MASTER_REKAP", buildRow(i));
+    }
+    for (let i = existingCount - 1; i >= maxLen; i--) {
+      await deleteTabRow("MASTER_REKAP", existing.rows[i].rowNumber);
+    }
+
+    return {
+      units: current.units,
+      ...next,
+    };
+  }
+
+  await mkdir(path.dirname(LOCAL_MASTER_RECAP_PATH), { recursive: true });
+  await writeFile(LOCAL_MASTER_RECAP_PATH, JSON.stringify(next, null, 2), "utf-8");
+  return {
+    units: current.units,
+    ...next,
+  };
 }

@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings2,
   Trash2,
   Wrench,
   X,
@@ -17,6 +18,7 @@ import {
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
 import { RecapFormModal, type RecapFormState } from "@/components/RecapFormModal";
+import { MasterRecapModal } from "@/components/MasterRecapModal";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
 import {
@@ -72,6 +74,7 @@ function emptyFormState(defaultNik = ""): RecapFormState {
 export default function DtoRecapPage() {
   const { loading, error: workspaceError, user, users, tickets } = useDtoWorkspace();
   const [entries, setEntries] = useState<RecapEntry[]>([]);
+  const [masterModalOpen, setMasterModalOpen] = useState(false);
   const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(
     DEFAULT_MASTER_RECAP_OPTIONS
   );
@@ -312,11 +315,11 @@ export default function DtoRecapPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] whitespace-nowrap"
             >
               <Import className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
               Import dari Tiket
@@ -324,8 +327,17 @@ export default function DtoRecapPage() {
 
             <button
               type="button"
+              onClick={() => setMasterModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] whitespace-nowrap"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+              Edit Master
+            </button>
+
+            <button
+              type="button"
               onClick={openNewModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Rekapan
@@ -656,6 +668,13 @@ export default function DtoRecapPage() {
         formError={formError}
         masterOptions={masterOptions}
         users={users}
+      />
+
+      <MasterRecapModal
+        open={masterModalOpen}
+        onClose={() => setMasterModalOpen(false)}
+        masterOptions={masterOptions}
+        onSaved={(next) => setMasterOptions(next)}
       />
     </DtoShell>
   );
