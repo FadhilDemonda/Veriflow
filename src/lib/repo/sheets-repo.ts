@@ -72,6 +72,7 @@ function mapUser(r: Record<string, string>): DtoUser {
     password_hash: r.password_hash ?? "",
     is_active: toBool(r.is_active || "true"),
     created_at: r.created_at ?? "",
+    avatar_url: r.avatar_url ?? "",
   };
 }
 
@@ -426,6 +427,7 @@ export class GoogleSheetsRepository implements DataRepository {
       password_hash: next.password_hash,
       is_active: String(next.is_active),
       created_at: next.created_at,
+      avatar_url: next.avatar_url ?? "",
     });
     const pub = stripPassword(next);
     await syncMasterUserUpsert(pub);

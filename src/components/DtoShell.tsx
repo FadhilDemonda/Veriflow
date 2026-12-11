@@ -64,6 +64,8 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   const [shortcutQuery, setShortcutQuery] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [maxShortcuts, setMaxShortcuts] = useState(8);
   const shortcutsWrapRef = useRef<HTMLDivElement>(null);
   const drawerRef = useDialogA11y(mobileOpen, () => setMobileOpen(false));
@@ -111,6 +113,47 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
       router.refresh();
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || uploadingAvatar) return;
+
+    setUploadingAvatar(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const minDim = Math.min(bitmap.width, bitmap.height);
+      const sx = (bitmap.width - minDim) / 2;
+      const sy = (bitmap.height - minDim) / 2;
+      ctx.drawImage(bitmap, sx, sy, minDim, minDim, 0, 0, size, size);
+      bitmap.close();
+
+      let dataUrl = canvas.toDataURL("image/webp", 0.8);
+      if (!dataUrl.startsWith("data:image/webp")) {
+        dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+      }
+
+      const res = await fetch(`/api/dto/users/${encodeURIComponent(user.nik)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatar_url: dataUrl }),
+      });
+      if (res.ok) {
+        clearDtoWorkspaceCache();
+        window.dispatchEvent(new CustomEvent("dto:sync-workspace"));
+        router.refresh();
+      }
+    } finally {
+      setUploadingAvatar(false);
     }
   }
 
@@ -243,9 +286,30 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
         </button>
 
         <div className="flex items-center gap-2.5 px-1">
-          <span className="w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0">
-            {user.name.slice(0, 2)}
-          </span>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleAvatarChange}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            disabled={uploadingAvatar}
+            title="Klik untuk ganti foto profil"
+            className="relative w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden hover:border-[var(--accent)] transition-colors disabled:opacity-60"
+          >
+            {user.avatar_url ? (
+              <img
+                src={user.avatar_url}
+                alt={user.name}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              user.name.slice(0, 2)
+            )}
+          </button>
           <div className="min-w-0">
             <p className="text-xs font-semibold text-[var(--sb-text)] truncate">{user.full_name}</p>
             <p className="text-[11px] text-[var(--sb-muted)] truncate">

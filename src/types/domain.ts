@@ -37,6 +37,7 @@ export interface DtoUser {
   password_hash: string;
   is_active: boolean;
   created_at: string;
+  avatar_url?: string;
 }
 
 export type PublicDtoUser = Omit<DtoUser, "password_hash">;

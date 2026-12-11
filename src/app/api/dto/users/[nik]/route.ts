@@ -11,6 +11,7 @@ const updateUserSchema = z.object({
   role: z.enum(["EXECUTOR", "KOORDINATOR", "MANAJER", "ADMIN"]).optional(),
   password: z.string().optional(),
   is_active: z.boolean().optional(),
+  avatar_url: z.string().max(50000).optional(),
 });
 
 export async function PATCH(
