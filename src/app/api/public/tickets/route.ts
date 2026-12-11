@@ -97,6 +97,19 @@ export async function POST(req: Request) {
       note: `Request baru dari unit ${ticket.unit}`,
     });
 
+    try {
+      await repo.createNotification({
+        type: "NEW_REQUEST",
+        ticket_id: ticket.ticket_id,
+        recipient_nik: "ALL",
+        actor_name: ticket.requester_name,
+        title: "Request Unit Baru",
+        message: `${ticket.requester_name} (${ticket.unit}) mengajukan #${ticket.ticket_id} — ${ticket.title}`,
+      });
+    } catch (err) {
+      console.error("Create notification error:", err);
+    }
+
     const baseUrl =
       process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin || "http://localhost:3000";
 

@@ -1,5 +1,7 @@
 import type {
   DtoUser,
+  NotificationItem,
+  NotificationType,
   PublicDtoUser,
   RecapEntry,
   Ticket,
@@ -8,6 +10,7 @@ import type {
   TicketSummary,
   UatItem,
   UatItemStatus,
+  UserNotification,
   WorkTask,
 } from "@/types/domain";
 
@@ -53,6 +56,15 @@ export interface CreateRecapInput {
 }
 
 export type UpdateRecapInput = Partial<CreateRecapInput>;
+
+export interface CreateNotificationInput {
+  type: NotificationType;
+  ticket_id: string;
+  recipient_nik: string;
+  actor_name: string;
+  title: string;
+  message: string;
+}
 
 export interface UpdateTicketInput {
   period_month?: string;
@@ -122,6 +134,13 @@ export interface DataRepository {
   createRecapEntry(input: CreateRecapInput): Promise<RecapEntry>;
   updateRecapEntry(recapId: string, patch: UpdateRecapInput): Promise<RecapEntry | null>;
   deleteRecapEntry(recapId: string): Promise<boolean>;
+
+  listNotificationsForUser(
+    nik: string,
+    limit?: number
+  ): Promise<{ notifications: UserNotification[]; unread_count: number }>;
+  createNotification(input: CreateNotificationInput): Promise<NotificationItem>;
+  markNotificationsRead(nik: string, notifIds?: string[]): Promise<number>;
 }
 
 export class ConflictError extends Error {

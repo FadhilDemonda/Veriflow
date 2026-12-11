@@ -1,0 +1,263 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Bell,
+  CheckCheck,
+  CheckCircle2,
+  Inbox,
+  RotateCcw,
+  UserCheck,
+} from "lucide-react";
+import type { NotificationType, UserNotification } from "@/types/domain";
+
+function formatRelativeTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return "Baru saja";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} mnt lalu`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} hari lalu`;
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+  }).format(new Date(ms));
+}
+
+function getTypeStyle(type: NotificationType) {
+  switch (type) {
+    case "NEW_REQUEST":
+      return {
+        Icon: Inbox,
+        wrap: "bg-[var(--st-req-bg)] border-[var(--st-req-border)] text-[var(--st-req-text)]",
+      };
+    case "PIC_ASSIGNED":
+      return {
+        Icon: UserCheck,
+        wrap: "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]",
+      };
+    case "UAT_REVISION":
+      return {
+        Icon: RotateCcw,
+        wrap: "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]",
+      };
+    case "UAT_APPROVED":
+      return {
+        Icon: CheckCircle2,
+        wrap: "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]",
+      };
+  }
+}
+
+export function NotificationBell() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dto/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (Array.isArray(json.notifications)) {
+        setNotifications(json.notifications);
+      }
+      if (typeof json.unread_count === "number") {
+        setUnreadCount(json.unread_count);
+      }
+    } catch {
+      // Best-effort polling
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchNotifications();
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchNotifications();
+      }
+    }, 60_000);
+
+    function handleVisibility() {
+      if (document.visibilityState === "visible") {
+        fetchNotifications();
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [fetchNotifications]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  function handleToggle() {
+    const nextOpen = !open;
+    setOpen(nextOpen);
+    if (nextOpen) {
+      fetchNotifications();
+    }
+  }
+
+  async function handleMarkAllRead() {
+    if (unreadCount === 0) return;
+    setUnreadCount(0);
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    try {
+      await fetch("/api/dto/notifications/read", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+    } catch {
+      fetchNotifications();
+    }
+  }
+
+  async function handleItemClick(item: UserNotification) {
+    if (!item.is_read) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+      setNotifications((prev) =>
+        prev.map((n) => (n.notif_id === item.notif_id ? { ...n, is_read: true } : n))
+      );
+      fetch("/api/dto/notifications/read", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notif_ids: [item.notif_id] }),
+      }).catch(() => {});
+    }
+    setOpen(false);
+    router.push(`/dto/tickets/${item.ticket_id}`);
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-label="Notifikasi"
+        aria-expanded={open}
+        className="relative p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-main)] hover:border-[var(--accent)] transition-colors"
+      >
+        <Bell className="w-4 h-4" />
+        {unreadCount > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--st-rev-dot)] text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="region"
+          aria-label="Daftar Notifikasi"
+          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl z-50 overflow-hidden"
+        >
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[var(--text-main)]">Notifikasi</span>
+              {unreadCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-[var(--st-rev-text)] text-[10px] font-bold">
+                  {unreadCount} baru
+                </span>
+              )}
+            </div>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-bright)] hover:underline"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                Tandai semua dibaca
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-96 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+            {loading && notifications.length === 0 ? (
+              <p className="p-4 text-xs text-[var(--text-muted)] text-center">
+                Memuat notifikasi...
+              </p>
+            ) : notifications.length === 0 ? (
+              <p className="p-6 text-xs text-[var(--text-muted)] text-center">
+                Belum ada notifikasi.
+              </p>
+            ) : (
+              notifications.map((item) => {
+                const { Icon, wrap } = getTypeStyle(item.type);
+                return (
+                  <button
+                    key={item.notif_id}
+                    type="button"
+                    onClick={() => handleItemClick(item)}
+                    className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors hover:bg-[var(--bg-surface-2)] ${
+                      item.is_read ? "opacity-75" : "bg-[var(--bg-surface-2)]/50"
+                    }`}
+                  >
+                    <span
+                      className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${wrap}`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[var(--text-main)] truncate">
+                          {item.title}
+                        </p>
+                        {!item.is_read && (
+                          <span
+                            aria-label="Belum dibaca"
+                            className="w-2 h-2 rounded-full bg-[var(--accent-bright)] shrink-0"
+                          />
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
+                        {item.message}
+                      </p>
+                      <p className="text-[10px] text-[var(--text-subtle)] mt-1">
+                        {formatRelativeTime(item.created_at)}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

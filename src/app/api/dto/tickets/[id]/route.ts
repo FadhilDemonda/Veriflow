@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
+import { shouldNotifyPicAssignment } from "@/lib/notifications";
 import { ConflictError } from "@/lib/repo/types";
 import { getMasterUatCriteriaByFormType } from "@/lib/master-data";
 
@@ -85,6 +86,21 @@ export async function PATCH(
         ? `PIC diisi (${updated.executor_nik}) dan status otomatis menjadi Dikerjakan.`
         : "Memperbarui PIC tiket.",
     });
+
+    if (shouldNotifyPicAssignment(existing.ticket.executor_nik, updated.executor_nik, session.nik)) {
+      try {
+        await repo.createNotification({
+          type: "PIC_ASSIGNED",
+          ticket_id: updated.ticket_id,
+          recipient_nik: updated.executor_nik,
+          actor_name: session.name,
+          title: "Ditunjuk sebagai PIC",
+          message: `${session.name} menunjuk Anda sebagai PIC untuk #${updated.ticket_id} — ${updated.title}`,
+        });
+      } catch (err) {
+        console.error("Create notification error:", err);
+      }
+    }
 
     return NextResponse.json({ ticket: updated });
   } catch (err) {

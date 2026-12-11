@@ -25,7 +25,7 @@ const FILTER_TABS: Array<{ key: "ALL" | TicketStatus; label: string }> = [
 export default function DtoRequestsPage() {
   const { loading, error, user, users, tickets, reload } = useDtoWorkspace();
   const [statusFilter, setStatusFilter] = useState<"ALL" | TicketStatus>("SUBMITTED");
-  const [picFilter, setPicFilter] = useState<string>("ALL");
+  const [picFilter, setPicFilter] = useState<string>("MINE");
   const [dateRange, setDateRange] = useState<DateRange>(() => getCurrentMonthRange());
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -156,18 +156,18 @@ export default function DtoRequestsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <DateRangeFilter value={dateRange} onChange={setDateRange} />
             <ModernSelect
               ariaLabel="Filter PIC"
               value={picFilter}
               onChange={(val) => setPicFilter(val)}
               options={[
                 { value: "ALL", label: "Semua PIC" },
-                { value: "MINE", label: `Tugas Saya (${user.name})` },
+                { value: "MINE", label: `Saya Sendiri (${user.name})` },
                 ...users.map((u) => ({ value: u.nik, label: u.name })),
               ]}
               className="min-w-[150px]"
             />
+            <DateRangeFilter value={dateRange} onChange={setDateRange} />
 
             <div className="relative flex-1 sm:w-60">
               <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

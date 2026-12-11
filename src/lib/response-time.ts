@@ -1,0 +1,218 @@
+import type { Ticket, TicketLog } from "@/types/domain";
+
+export type ResponseMetricStatus = "DONE" | "PENDING" | "NA";
+
+export interface ResponseMetric {
+  key: "req_to_work" | "work_to_uat" | "uat_to_approve";
+  label: string;
+  durationMs: number | null;
+  durationText: string;
+  status: ResponseMetricStatus;
+  startAt: string | null;
+  endAt: string | null;
+  note?: string;
+}
+
+function validIso(s?: string | null): string | null {
+  if (!s) return null;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? s : null;
+}
+
+function diffMs(start: string | null, end: string | null): number | null {
+  if (!start || !end) return null;
+  const s = Date.parse(start);
+  const e = Date.parse(end);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return null;
+  return e - s;
+}
+
+export function formatDurationId(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 60_000) return "< 1 mnt";
+
+  const totalMins = Math.floor(ms / 60_000);
+  if (totalMins < 60) return `${totalMins} mnt`;
+
+  const totalHours = Math.floor(totalMins / 60);
+  const remMins = totalMins % 60;
+  if (totalHours < 24) {
+    return remMins > 0 ? `${totalHours} jam ${remMins} mnt` : `${totalHours} jam`;
+  }
+
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days} hari ${remHours} jam` : `${days} hari`;
+}
+
+export function formatShortTimestampId(iso: string | null): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(ms));
+}
+
+export function computeTicketResponseTimes(
+  ticket: Pick<Ticket, "created_at" | "status" | "source_type" | "current_uat_cycle">,
+  logs: TicketLog[]
+): ResponseMetric[] {
+  const sortedLogs = [...logs].sort((a, b) => {
+    const ta = Date.parse(a.created_at);
+    const tb = Date.parse(b.created_at);
+    if (!Number.isFinite(ta) && !Number.isFinite(tb)) return 0;
+    if (!Number.isFinite(ta)) return 1;
+    if (!Number.isFinite(tb)) return -1;
+    return ta - tb;
+  });
+
+  const reqLog = sortedLogs.find(
+    (l) => l.action === "SUBMIT_REQUEST" || l.action === "CREATE_INTERNAL_TASK"
+  );
+  const tReq = validIso(reqLog?.created_at) ?? validIso(ticket.created_at);
+
+  const workLog = sortedLogs.find(
+    (l) => l.action === "START_WORK" || l.to_status === "IN_PROGRESS"
+  );
+  const tWork = validIso(workLog?.created_at);
+
+  const uat1Log =
+    sortedLogs.find(
+      (l) =>
+        (l.action === "SUBMIT_UAT" || l.to_status === "UAT_REVIEW") &&
+        (l.note || "").includes("UAT ke-1")
+    ) ??
+    sortedLogs.find((l) => l.action === "SUBMIT_UAT" || l.to_status === "UAT_REVIEW");
+  const tUat1 = validIso(uat1Log?.created_at);
+
+  const uat1Ms = tUat1 ? Date.parse(tUat1) : null;
+  const approveLog = sortedLogs.find((l) => {
+    if ((l.action !== "UAT_APPROVE" && l.action !== "APPROVE_UAT") || l.to_status !== "DONE") {
+      return false;
+    }
+    if (uat1Ms === null) return true;
+    const ms = Date.parse(l.created_at);
+    return Number.isFinite(ms) && ms >= uat1Ms;
+  });
+  const tApprove = validIso(approveLog?.created_at);
+
+  const doneWithoutUat = ticket.status === "DONE" && !tUat1;
+
+  // 1. Req -> Dikerjakan
+  const reqWorkMs = diffMs(tReq, tWork);
+  const reqToWork: ResponseMetric =
+    reqWorkMs !== null
+      ? {
+          key: "req_to_work",
+          label: "Req → Dikerjakan",
+          durationMs: reqWorkMs,
+          durationText: formatDurationId(reqWorkMs),
+          status: "DONE",
+          startAt: tReq,
+          endAt: tWork,
+        }
+      : ticket.status === "DONE" && !tWork
+      ? {
+          key: "req_to_work",
+          label: "Req → Dikerjakan",
+          durationMs: null,
+          durationText: "—",
+          status: "NA",
+          startAt: tReq,
+          endAt: null,
+          note: "Langsung selesai",
+        }
+      : {
+          key: "req_to_work",
+          label: "Req → Dikerjakan",
+          durationMs: null,
+          durationText: "Belum mulai",
+          status: "PENDING",
+          startAt: tReq,
+          endAt: null,
+        };
+
+  // 2. Kerja -> UAT #1
+  const workUatMs = diffMs(tWork, tUat1);
+  const workToUat: ResponseMetric =
+    workUatMs !== null
+      ? {
+          key: "work_to_uat",
+          label: "Kerja → UAT #1",
+          durationMs: workUatMs,
+          durationText: formatDurationId(workUatMs),
+          status: "DONE",
+          startAt: tWork,
+          endAt: tUat1,
+        }
+      : doneWithoutUat
+      ? {
+          key: "work_to_uat",
+          label: "Kerja → UAT #1",
+          durationMs: null,
+          durationText: "—",
+          status: "NA",
+          startAt: tWork,
+          endAt: null,
+          note: "Tanpa UAT",
+        }
+      : {
+          key: "work_to_uat",
+          label: "Kerja → UAT #1",
+          durationMs: null,
+          durationText: tWork ? "Menunggu UAT" : "Belum mulai",
+          status: "PENDING",
+          startAt: tWork,
+          endAt: null,
+        };
+
+  // 3. UAT -> Disetujui
+  const uatApproveMs = diffMs(tUat1, tApprove);
+  let approveNote: string | undefined;
+  if (uatApproveMs !== null && approveLog?.note) {
+    const match = approveLog.note.match(/UAT ke-(\d+)/);
+    const cycle = match ? Number.parseInt(match[1], 10) : 1;
+    if (Number.isFinite(cycle) && cycle > 1) {
+      approveNote = `s.d. UAT #${cycle} disetujui`;
+    }
+  }
+
+  const uatToApprove: ResponseMetric =
+    uatApproveMs !== null
+      ? {
+          key: "uat_to_approve",
+          label: "UAT → Disetujui",
+          durationMs: uatApproveMs,
+          durationText: formatDurationId(uatApproveMs),
+          status: "DONE",
+          startAt: tUat1,
+          endAt: tApprove,
+          note: approveNote,
+        }
+      : doneWithoutUat
+      ? {
+          key: "uat_to_approve",
+          label: "UAT → Disetujui",
+          durationMs: null,
+          durationText: "—",
+          status: "NA",
+          startAt: tUat1,
+          endAt: null,
+          note: "Tanpa UAT",
+        }
+      : {
+          key: "uat_to_approve",
+          label: "UAT → Disetujui",
+          durationMs: null,
+          durationText: tUat1 ? "Menunggu ACC" : "Belum UAT",
+          status: "PENDING",
+          startAt: tUat1,
+          endAt: null,
+        };
+
+  return [reqToWork, workToUat, uatToApprove];
+}

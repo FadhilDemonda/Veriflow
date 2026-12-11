@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
+import { shouldNotifyPicAssignment } from "@/lib/notifications";
+import { getMasterFormConfig } from "@/lib/master-data";
+import { getWorkTypeForFormType, summarizeFormPayload } from "@/lib/form-templates";
 
 const createDtoTaskSchema = z.object({
-  title: z.string().trim().min(3, "Judul tugas wajib diisi"),
-  unit: z.string().trim().min(1, "Unit wajib dipilih"),
-  work_type: z.string().trim().min(1, "Jenis kegiatan wajib dipilih"),
+  form_type: z.string().trim().optional().default("Permintaan Dashboard"),
+  title: z.string().trim().optional().default(""),
+  unit: z.string().trim().optional().default(""),
+  work_type: z.string().trim().optional().default(""),
+  requester_name: z.string().trim().optional().default(""),
+  requester_wa: z.string().trim().optional().default(""),
   description: z.string().trim().optional().default(""),
+  form_payload: z.record(z.unknown()).optional(),
+  attachment_url: z.string().trim().optional().default(""),
+  attachment_name: z.string().trim().optional().default(""),
   period_month: z.string().trim().optional().default(""),
   work_scope: z.string().trim().optional().default(""),
   pillar: z.string().trim().optional().default(""),
@@ -43,15 +52,36 @@ export async function POST(req: Request) {
       );
     }
 
+    let workType = parsed.data.work_type;
+    if (!workType) {
+      const config = await getMasterFormConfig();
+      const matched = config.formTypes.find((ft) => ft.value === parsed.data.form_type);
+      workType = matched?.workType ?? getWorkTypeForFormType(parsed.data.form_type);
+    }
+
+    const title = parsed.data.title || parsed.data.form_type || "Tugas Internal DTO";
+    const unit = parsed.data.unit || "DTO";
+    const requesterName =
+      parsed.data.requester_name || session.full_name || session.name || "Internal DTO";
+    const description =
+      parsed.data.description ||
+      (parsed.data.form_payload
+        ? summarizeFormPayload(parsed.data.form_type, parsed.data.form_payload)
+        : "");
+
     const repo = getRepo();
     const ticket = await repo.createTicket({
       source_type: "INTERNAL_TASK",
-      requester_name: "Internal DTO",
-      requester_wa: "",
-      title: parsed.data.title,
-      unit: parsed.data.unit,
-      work_type: parsed.data.work_type,
-      description: parsed.data.description,
+      requester_name: requesterName,
+      requester_wa: parsed.data.requester_wa,
+      title,
+      unit,
+      work_type: workType,
+      description,
+      form_type: parsed.data.form_type,
+      form_payload: parsed.data.form_payload,
+      attachment_url: parsed.data.attachment_url,
+      attachment_name: parsed.data.attachment_name,
       period_month: parsed.data.period_month,
       work_scope: parsed.data.work_scope,
       pillar: parsed.data.pillar,
@@ -59,7 +89,7 @@ export async function POST(req: Request) {
       analytics_type: parsed.data.analytics_type,
       query_doc_url: parsed.data.query_doc_url,
       deliverable_url: parsed.data.deliverable_url,
-      executor_nik: parsed.data.executor_nik || session.nik,
+      executor_nik: parsed.data.executor_nik,
       date_str: parsed.data.date_str,
       status: parsed.data.status,
     });
@@ -72,6 +102,21 @@ export async function POST(req: Request) {
       to_status: ticket.status,
       note: `Tugas internal DTO dibuat oleh ${session.name}`,
     });
+
+    if (shouldNotifyPicAssignment("", ticket.executor_nik, session.nik)) {
+      try {
+        await repo.createNotification({
+          type: "PIC_ASSIGNED",
+          ticket_id: ticket.ticket_id,
+          recipient_nik: ticket.executor_nik,
+          actor_name: session.name,
+          title: "Ditunjuk sebagai PIC",
+          message: `${session.name} menunjuk Anda sebagai PIC untuk #${ticket.ticket_id} — ${ticket.title}`,
+        });
+      } catch (err) {
+        console.error("Create notification error:", err);
+      }
+    }
 
     return NextResponse.json({ ticket }, { status: 201 });
   } catch (err) {

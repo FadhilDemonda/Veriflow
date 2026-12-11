@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Clock, Inbox, RotateCcw } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
+import { ModernSelect } from "@/components/ModernSelect";
 import { TicketStubCard } from "@/components/TicketStubCard";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
@@ -14,6 +15,7 @@ import type { TicketSummary } from "@/types/domain";
 export default function DtoTodayPage() {
   const { loading, error, user, users, tickets, reload } = useDtoWorkspace();
   const [dateRange, setDateRange] = useState<DateRange>(() => getCurrentMonthRange());
+  const [picFilter, setPicFilter] = useState<string>("MINE");
   const [busyId, setBusyId] = useState("");
   const [actionError, setActionError] = useState("");
   const [copiedId, setCopiedId] = useState("");
@@ -26,7 +28,12 @@ export default function DtoTodayPage() {
     );
   }
 
-  const datedTickets = tickets.filter((t) => isTicketInDateRange(t, dateRange));
+  const datedTickets = tickets.filter((t) => {
+    if (!isTicketInDateRange(t, dateRange)) return false;
+    if (picFilter === "MINE" && t.executor_nik !== user.nik) return false;
+    if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
+    return true;
+  });
 
   const revisionList = datedTickets.filter((t) => t.status === "REVISION");
   const inProgressList = datedTickets.filter((t) => t.status === "IN_PROGRESS");
@@ -134,7 +141,20 @@ export default function DtoTodayPage() {
                 Fokus pekerjaan aktif hari ini: Request, Dikerjakan, dan Revisi.
               </p>
             </div>
-            <DateRangeFilter value={dateRange} onChange={setDateRange} />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ModernSelect
+                ariaLabel="Filter PIC"
+                value={picFilter}
+                onChange={(val) => setPicFilter(val)}
+                options={[
+                  { value: "ALL", label: "Semua PIC" },
+                  { value: "MINE", label: `Saya Sendiri (${user.name})` },
+                  ...users.map((u) => ({ value: u.nik, label: u.name })),
+                ]}
+                className="min-w-[165px]"
+              />
+              <DateRangeFilter value={dateRange} onChange={setDateRange} />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

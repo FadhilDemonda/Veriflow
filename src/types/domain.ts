@@ -133,3 +133,32 @@ export interface TicketDetail {
   uatItems: UatItem[];
   logs: TicketLog[];
 }
+
+export type NotificationType =
+  | "NEW_REQUEST"
+  | "PIC_ASSIGNED"
+  | "UAT_REVISION"
+  | "UAT_APPROVED";
+
+export interface NotificationItem {
+  notif_id: string;
+  type: NotificationType;
+  ticket_id: string;
+  recipient_nik: string; // "ALL" or specific NIK
+  actor_name: string;
+  title: string;
+  message: string;
+  read_by_niks: string; // comma-separated NIKs
+  created_at: string;
+}
+
+export interface UserNotification {
+  notif_id: string;
+  type: NotificationType;
+  ticket_id: string;
+  actor_name: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}

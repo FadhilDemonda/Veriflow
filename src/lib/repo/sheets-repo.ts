@@ -1,8 +1,16 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { getMasterWorkTasksByFormType } from "../master-data";
+import {
+  addReadByNik,
+  isNotificationForUser,
+  parseReadByNiks,
+  toUserNotifications,
+} from "../notifications";
 import type {
   DtoUser,
+  NotificationItem,
+  NotificationType,
   PublicDtoUser,
   RecapEntry,
   Ticket,
@@ -12,18 +20,23 @@ import type {
   TicketSummary,
   UatItem,
   UatItemStatus,
+  UserNotification,
   UserRole,
   WorkTask,
 } from "@/types/domain";
 import {
   appendTabRow,
   deleteTabRow,
+  ensureSpreadsheetSchema,
+  readMultipleTabs,
   readTabRows,
   readTabRowsOptional,
   updateTabRow,
+  type SheetRowRecord,
 } from "./sheets-client";
 import {
   ConflictError,
+  type CreateNotificationInput,
   type CreateRecapInput,
   type CreateTicketInput,
   type DataRepository,
@@ -103,12 +116,14 @@ async function syncMasterUserDelete(nik: string): Promise<void> {
   }
 }
 
-async function mergeMasterUsers(existingUsers: PublicDtoUser[]): Promise<PublicDtoUser[]> {
-  const { rows } = await readTabRowsOptional("MASTER_USER");
-  if (rows.length === 0) return existingUsers;
+function mergeMasterUsers(
+  existingUsers: PublicDtoUser[],
+  masterRows: SheetRowRecord[]
+): PublicDtoUser[] {
+  if (masterRows.length === 0) return existingUsers;
   const knownNiks = new Set(existingUsers.map((u) => u.nik.trim()));
   const merged = [...existingUsers];
-  for (const r of rows) {
+  for (const r of masterRows) {
     const nik = (r.data.nik ?? "").trim();
     if (!nik || knownNiks.has(nik)) continue;
     knownNiks.add(nik);
@@ -244,6 +259,39 @@ function recapToRecord(e: RecapEntry): Record<string, string> {
   };
 }
 
+function mapNotification(r: Record<string, string>): NotificationItem {
+  const rawType = (r.type ?? "").trim();
+  const type: NotificationType =
+    rawType === "PIC_ASSIGNED" || rawType === "UAT_REVISION" || rawType === "UAT_APPROVED"
+      ? rawType
+      : "NEW_REQUEST";
+  return {
+    notif_id: r.notif_id ?? "",
+    type,
+    ticket_id: r.ticket_id ?? "",
+    recipient_nik: r.recipient_nik ?? "ALL",
+    actor_name: r.actor_name ?? "",
+    title: r.title ?? "",
+    message: r.message ?? "",
+    read_by_niks: r.read_by_niks ?? "",
+    created_at: r.created_at ?? "",
+  };
+}
+
+function notificationToRecord(n: NotificationItem): Record<string, string> {
+  return {
+    notif_id: n.notif_id,
+    type: n.type,
+    ticket_id: n.ticket_id,
+    recipient_nik: n.recipient_nik,
+    actor_name: n.actor_name,
+    title: n.title,
+    message: n.message,
+    read_by_niks: n.read_by_niks,
+    created_at: n.created_at,
+  };
+}
+
 function mapWorkTask(r: Record<string, string>): WorkTask {
   return {
     task_id: r.task_id ?? "",
@@ -283,9 +331,12 @@ function mapLog(r: Record<string, string>): TicketLog {
 
 export class GoogleSheetsRepository implements DataRepository {
   async listUsers(): Promise<PublicDtoUser[]> {
-    const { rows } = await readTabRows("users");
+    const [{ rows }, { rows: masterRows }] = await Promise.all([
+      readTabRows("users"),
+      readTabRowsOptional("MASTER_USER"),
+    ]);
     const base = rows.map((r) => stripPassword(mapUser(r.data)));
-    const merged = await mergeMasterUsers(base);
+    const merged = mergeMasterUsers(base, masterRows);
     return merged.filter((u) => u.is_active);
   }
 
@@ -342,9 +393,12 @@ export class GoogleSheetsRepository implements DataRepository {
   }
 
   async listAllUsers(): Promise<PublicDtoUser[]> {
-    const { rows } = await readTabRows("users");
+    const [{ rows }, { rows: masterRows }] = await Promise.all([
+      readTabRows("users"),
+      readTabRowsOptional("MASTER_USER"),
+    ]);
     const base = rows.map((r) => stripPassword(mapUser(r.data)));
-    return mergeMasterUsers(base);
+    return mergeMasterUsers(base, masterRows);
   }
 
   async updateUser(nik: string, patch: UpdateUserInput): Promise<PublicDtoUser | null> {
@@ -384,11 +438,11 @@ export class GoogleSheetsRepository implements DataRepository {
   }
 
   async listTickets(): Promise<TicketSummary[]> {
-    const [{ rows: ticketRows }, { rows: taskRows }, { rows: uatRows }] = await Promise.all([
-      readTabRows("tickets"),
-      readTabRows("work_tasks"),
-      readTabRows("uat_items"),
-    ]);
+    const {
+      tickets: { rows: ticketRows },
+      work_tasks: { rows: taskRows },
+      uat_items: { rows: uatRows },
+    } = await readMultipleTabs(["tickets", "work_tasks", "uat_items"]);
 
     const tickets = ticketRows.map((r) => mapTicket(r.data)).reverse();
     const tasks = taskRows.map((r) => mapWorkTask(r.data));
@@ -411,13 +465,12 @@ export class GoogleSheetsRepository implements DataRepository {
   }
 
   async getTicketDetail(ticketId: string): Promise<TicketDetail | null> {
-    const [{ rows: ticketRows }, { rows: taskRows }, { rows: uatRows }, { rows: logRows }] =
-      await Promise.all([
-        readTabRows("tickets"),
-        readTabRows("work_tasks"),
-        readTabRows("uat_items"),
-        readTabRows("ticket_logs"),
-      ]);
+    const {
+      tickets: { rows: ticketRows },
+      work_tasks: { rows: taskRows },
+      uat_items: { rows: uatRows },
+      ticket_logs: { rows: logRows },
+    } = await readMultipleTabs(["tickets", "work_tasks", "uat_items", "ticket_logs"]);
 
     const found = ticketRows.find((r) => r.data.ticket_id === ticketId);
     if (!found) return null;
@@ -437,10 +490,10 @@ export class GoogleSheetsRepository implements DataRepository {
   }
 
   async createTicket(input: CreateTicketInput): Promise<Ticket> {
-    const [{ rows }, { rows: logRows }] = await Promise.all([
-      readTabRows("tickets"),
-      readTabRows("ticket_logs"),
-    ]);
+    const {
+      tickets: { rows },
+      ticket_logs: { rows: logRows },
+    } = await readMultipleTabs(["tickets", "ticket_logs"]);
     const prefix = input.source_type === "INTERNAL_TASK" ? "DTO" : "REQ";
     let maxNum = 0;
     for (const r of [...rows, ...logRows]) {
@@ -719,5 +772,63 @@ export class GoogleSheetsRepository implements DataRepository {
     if (!row) return false;
     await deleteTabRow("recap_entries", row.rowNumber);
     return true;
+  }
+
+  async listNotificationsForUser(
+    nik: string,
+    limit = 30
+  ): Promise<{ notifications: UserNotification[]; unread_count: number }> {
+    const { rows } = await readTabRowsOptional("notifications");
+    const items = rows.map((r) => mapNotification(r.data));
+    return toUserNotifications(items, nik, limit);
+  }
+
+  async createNotification(input: CreateNotificationInput): Promise<NotificationItem> {
+    const item: NotificationItem = {
+      notif_id: `NTF-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+      type: input.type,
+      ticket_id: input.ticket_id,
+      recipient_nik: input.recipient_nik.trim() || "ALL",
+      actor_name: input.actor_name,
+      title: input.title,
+      message: input.message,
+      read_by_niks: "",
+      created_at: new Date().toISOString(),
+    };
+    const record = notificationToRecord(item);
+    try {
+      await appendTabRow("notifications", record);
+    } catch {
+      await ensureSpreadsheetSchema();
+      await appendTabRow("notifications", record);
+    }
+    return item;
+  }
+
+  async markNotificationsRead(nik: string, notifIds?: string[]): Promise<number> {
+    const userNik = nik.trim();
+    if (!userNik) return 0;
+
+    const { headers, rows } = await readTabRowsOptional("notifications");
+    if (headers.length === 0) return 0;
+
+    const targetIds = notifIds && notifIds.length > 0 ? new Set(notifIds) : null;
+    let updatedCount = 0;
+
+    for (const row of rows) {
+      const item = mapNotification(row.data);
+      if (!isNotificationForUser(item, userNik)) continue;
+      if (targetIds && !targetIds.has(item.notif_id)) continue;
+      if (parseReadByNiks(item.read_by_niks).includes(userNik)) continue;
+
+      const next: NotificationItem = {
+        ...item,
+        read_by_niks: addReadByNik(item.read_by_niks, userNik),
+      };
+      await updateTabRow("notifications", row.rowNumber, headers, notificationToRecord(next));
+      updatedCount += 1;
+    }
+
+    return updatedCount;
   }
 }

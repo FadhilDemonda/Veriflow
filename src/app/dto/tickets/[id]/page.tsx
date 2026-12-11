@@ -28,6 +28,7 @@ import {
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MultiLinkInput } from "@/components/MultiLinkInput";
+import { computeTicketResponseTimes, formatShortTimestampId } from "@/lib/response-time";
 import {
   RecapFormModal,
   getDefaultMonthLabel,
@@ -1688,6 +1689,48 @@ export default function DtoTicketDetailPage() {
                   ))}
                 </ol>
               )}
+
+              <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Respon Time
+                </p>
+                <div className="space-y-2">
+                  {computeTicketResponseTimes(ticket, logs).map((metric) => {
+                    const startLabel = formatShortTimestampId(metric.startAt);
+                    const endLabel = formatShortTimestampId(metric.endAt);
+                    const subline =
+                      metric.status === "DONE" && startLabel && endLabel
+                        ? `${startLabel} → ${endLabel}${metric.note ? ` • ${metric.note}` : ""}`
+                        : metric.note || "";
+                    return (
+                      <div
+                        key={metric.key}
+                        className="rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-[var(--text-main)]">
+                            {metric.label}
+                          </span>
+                          <span
+                            className={`font-mono text-xs font-bold shrink-0 ${
+                              metric.status === "DONE"
+                                ? "text-[var(--accent-bright)]"
+                                : "text-[var(--text-muted)]"
+                            }`}
+                          >
+                            {metric.durationText}
+                          </span>
+                        </div>
+                        {subline && (
+                          <p className="text-[10px] text-[var(--text-subtle)] mt-0.5">
+                            {subline}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </section>
           </aside>
         </div>

@@ -74,6 +74,22 @@ export async function POST(
           : parsed.data.revision_note.trim(),
     });
 
+    try {
+      await repo.createNotification({
+        type: targetStatus === "DONE" ? "UAT_APPROVED" : "UAT_REVISION",
+        ticket_id: updated.ticket_id,
+        recipient_nik: updated.executor_nik || "ALL",
+        actor_name: detail.ticket.requester_name,
+        title: targetStatus === "DONE" ? "UAT Disetujui" : "Permintaan Revisi UAT",
+        message:
+          targetStatus === "DONE"
+            ? `${detail.ticket.requester_name} menyetujui UAT #${detail.ticket.current_uat_cycle} untuk #${updated.ticket_id} — ${updated.title}`
+            : `${detail.ticket.requester_name} meminta revisi pada #${updated.ticket_id} — ${updated.title}`,
+      });
+    } catch (err) {
+      console.error("Create notification error:", err);
+    }
+
     return NextResponse.json({ ticket: updated });
   } catch (err) {
     console.error("UAT decision error:", err);

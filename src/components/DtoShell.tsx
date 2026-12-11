@@ -23,6 +23,7 @@ import {
 import type { PublicDtoUser, TicketSummary } from "@/types/domain";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { clearDtoWorkspaceCache } from "@/lib/use-dto-workspace";
+import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface DtoShellProps {
@@ -280,6 +281,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
 
           <div className="flex items-center gap-2.5 shrink-0">
             <span className="hidden md:inline text-xs text-[var(--text-muted)]">{todayFormatted}</span>
+            <NotificationBell />
             <ThemeToggle />
             <Link
               href="/dto/new"

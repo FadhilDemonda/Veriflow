@@ -3,8 +3,15 @@ import path from "path";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { getDefaultWorkTasksForFormType } from "../form-templates";
+import {
+  addReadByNik,
+  isNotificationForUser,
+  parseReadByNiks,
+  toUserNotifications,
+} from "../notifications";
 import type {
   DtoUser,
+  NotificationItem,
   PublicDtoUser,
   RecapEntry,
   Ticket,
@@ -13,10 +20,12 @@ import type {
   TicketSummary,
   UatItem,
   UatItemStatus,
+  UserNotification,
   WorkTask,
 } from "@/types/domain";
 import {
   ConflictError,
+  type CreateNotificationInput,
   type CreateRecapInput,
   type CreateTicketInput,
   type DataRepository,
@@ -32,6 +41,7 @@ interface LocalDb {
   uatItems: UatItem[];
   logs: TicketLog[];
   recapEntries?: RecapEntry[];
+  notifications?: NotificationItem[];
 }
 
 const DB_PATH = path.join(process.cwd(), "data", "local-db.json");
@@ -691,6 +701,62 @@ export class LocalJsonRepository implements DataRepository {
       if (db.recapEntries.length === before) return false;
       await writeDb(db);
       return true;
+    });
+  }
+
+  async listNotificationsForUser(
+    nik: string,
+    limit = 30
+  ): Promise<{ notifications: UserNotification[]; unread_count: number }> {
+    const db = await readDb();
+    return toUserNotifications(db.notifications ?? [], nik, limit);
+  }
+
+  async createNotification(input: CreateNotificationInput): Promise<NotificationItem> {
+    return withLock(async () => {
+      const db = await readDb();
+      const item: NotificationItem = {
+        notif_id: `NTF-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
+        type: input.type,
+        ticket_id: input.ticket_id,
+        recipient_nik: input.recipient_nik.trim() || "ALL",
+        actor_name: input.actor_name,
+        title: input.title,
+        message: input.message,
+        read_by_niks: "",
+        created_at: new Date().toISOString(),
+      };
+      db.notifications = [...(db.notifications ?? []), item];
+      await writeDb(db);
+      return item;
+    });
+  }
+
+  async markNotificationsRead(nik: string, notifIds?: string[]): Promise<number> {
+    const userNik = nik.trim();
+    if (!userNik) return 0;
+
+    return withLock(async () => {
+      const db = await readDb();
+      const list = db.notifications ?? [];
+      const targetIds = notifIds && notifIds.length > 0 ? new Set(notifIds) : null;
+      let updatedCount = 0;
+
+      db.notifications = list.map((item) => {
+        if (!isNotificationForUser(item, userNik)) return item;
+        if (targetIds && !targetIds.has(item.notif_id)) return item;
+        if (parseReadByNiks(item.read_by_niks).includes(userNik)) return item;
+        updatedCount += 1;
+        return {
+          ...item,
+          read_by_niks: addReadByNik(item.read_by_niks, userNik),
+        };
+      });
+
+      if (updatedCount > 0) {
+        await writeDb(db);
+      }
+      return updatedCount;
     });
   }
 }

@@ -88,6 +88,17 @@ export const SHEET_HEADERS = {
     "created_at",
     "updated_at",
   ],
+  notifications: [
+    "notif_id",
+    "type",
+    "ticket_id",
+    "recipient_nik",
+    "actor_name",
+    "title",
+    "message",
+    "read_by_niks",
+    "created_at",
+  ],
   Unit: ["unit"],
   MASTER_USER: [
     "nik",
@@ -135,8 +146,23 @@ export interface SheetRowRecord {
   data: Record<string, string>;
 }
 
-const CACHE_TTL_MS = 15_000;
+const OP_CACHE_TTL_MS = 30_000;
+const MASTER_CACHE_TTL_MS = 5 * 60_000;
+
+type TabReadResult = { headers: string[]; rows: SheetRowRecord[] };
 const tabCache = new Map<string, { expiresAt: number; headers: string[]; rows: SheetRowRecord[] }>();
+const inFlightReads = new Map<string, Promise<TabReadResult>>();
+
+let cachedSheetsKey = "";
+let cachedSheetsApi: sheets_v4.Sheets | null = null;
+
+function isMasterTab(tab: SheetTabName): boolean {
+  return tab === "Unit" || tab.startsWith("MASTER_");
+}
+
+function getTabTtlMs(tab: SheetTabName): number {
+  return isMasterTab(tab) ? MASTER_CACHE_TTL_MS : OP_CACHE_TTL_MS;
+}
 
 function getSpreadsheetId(): string {
   const id = process.env.GOOGLE_SPREADSHEET_ID;
@@ -150,12 +176,18 @@ function getSheetsApi(): sheets_v4.Sheets {
   if (!email || !rawKey) {
     throw new Error("GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_PRIVATE_KEY belum dikonfigurasi.");
   }
+  const cacheKey = `${email}::${rawKey}`;
+  if (cachedSheetsApi && cachedSheetsKey === cacheKey) {
+    return cachedSheetsApi;
+  }
   const auth = new google.auth.JWT({
     email,
     key: rawKey.replace(/\\n/g, "\n"),
     scopes: ["https://www.googleapis.com/auth/spreadsheets"],
   });
-  return google.sheets({ version: "v4", auth });
+  cachedSheetsKey = cacheKey;
+  cachedSheetsApi = google.sheets({ version: "v4", auth });
+  return cachedSheetsApi;
 }
 
 async function withRetry<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
@@ -194,25 +226,7 @@ export function invalidateTabCache(tab: SheetTabName): void {
   tabCache.delete(tab);
 }
 
-export async function readTabRows(tab: SheetTabName): Promise<{
-  headers: string[];
-  rows: SheetRowRecord[];
-}> {
-  const cached = tabCache.get(tab);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { headers: cached.headers, rows: cached.rows };
-  }
-
-  const sheets = getSheetsApi();
-  const spreadsheetId = getSpreadsheetId();
-  const res = await withRetry(() =>
-    sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${tab}!A:AZ`,
-    })
-  );
-
-  const values = (res.data.values ?? []) as string[][];
+function parseSheetValues(tab: SheetTabName, values: string[][]): TabReadResult {
   const headers = (values[0] ?? [...SHEET_HEADERS[tab]]).map((h) => String(h).trim());
   const rows: SheetRowRecord[] = [];
 
@@ -226,23 +240,117 @@ export async function readTabRows(tab: SheetTabName): Promise<{
     rows.push({ rowNumber: i + 1, data });
   }
 
-  tabCache.set(tab, {
-    expiresAt: Date.now() + CACHE_TTL_MS,
-    headers,
-    rows,
-  });
-
   return { headers, rows };
 }
 
-export async function readTabRowsOptional(tab: SheetTabName): Promise<{
-  headers: string[];
-  rows: SheetRowRecord[];
-}> {
+export async function readTabRows(tab: SheetTabName): Promise<TabReadResult> {
+  const cached = tabCache.get(tab);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { headers: cached.headers, rows: cached.rows };
+  }
+
+  const pending = inFlightReads.get(tab);
+  if (pending) return pending;
+
+  const task = (async () => {
+    const sheets = getSheetsApi();
+    const spreadsheetId = getSpreadsheetId();
+    const res = await withRetry(() =>
+      sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: `${tab}!A:AZ`,
+      })
+    );
+
+    const parsed = parseSheetValues(tab, (res.data.values ?? []) as string[][]);
+    tabCache.set(tab, {
+      expiresAt: Date.now() + getTabTtlMs(tab),
+      headers: parsed.headers,
+      rows: parsed.rows,
+    });
+    return parsed;
+  })();
+
+  inFlightReads.set(tab, task);
+  try {
+    return await task;
+  } finally {
+    inFlightReads.delete(tab);
+  }
+}
+
+export async function readMultipleTabs<T extends SheetTabName>(
+  tabs: readonly T[]
+): Promise<Record<T, TabReadResult>> {
+  const now = Date.now();
+  const result = {} as Record<T, TabReadResult>;
+  const missingTabs: T[] = [];
+
+  for (const tab of tabs) {
+    const cached = tabCache.get(tab);
+    if (cached && cached.expiresAt > now) {
+      result[tab] = { headers: cached.headers, rows: cached.rows };
+    } else if (!missingTabs.includes(tab)) {
+      missingTabs.push(tab);
+    }
+  }
+
+  if (missingTabs.length === 0) {
+    return result;
+  }
+
+  if (missingTabs.length === 1) {
+    result[missingTabs[0]] = await readTabRows(missingTabs[0]);
+    return result;
+  }
+
+  try {
+    const sheets = getSheetsApi();
+    const spreadsheetId = getSpreadsheetId();
+    const res = await withRetry(() =>
+      sheets.spreadsheets.values.batchGet({
+        spreadsheetId,
+        ranges: missingTabs.map((t) => `${t}!A:AZ`),
+      })
+    );
+
+    const valueRanges = res.data.valueRanges ?? [];
+    for (let i = 0; i < missingTabs.length; i++) {
+      const tab = missingTabs[i];
+      const values = (valueRanges[i]?.values ?? []) as string[][];
+      const parsed = parseSheetValues(tab, values);
+      tabCache.set(tab, {
+        expiresAt: Date.now() + getTabTtlMs(tab),
+        headers: parsed.headers,
+        rows: parsed.rows,
+      });
+      result[tab] = parsed;
+    }
+    return result;
+  } catch {
+    const fallback = await Promise.all(missingTabs.map((t) => readTabRows(t)));
+    for (let i = 0; i < missingTabs.length; i++) {
+      result[missingTabs[i]] = fallback[i];
+    }
+    return result;
+  }
+}
+
+export async function readTabRowsOptional(tab: SheetTabName): Promise<TabReadResult> {
+  const cached = tabCache.get(tab);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { headers: cached.headers, rows: cached.rows };
+  }
   try {
     return await readTabRows(tab);
   } catch {
-    return { headers: [], rows: [] };
+    const empty: TabReadResult = { headers: [], rows: [] };
+    tabCache.set(tab, {
+      expiresAt: Date.now() + OP_CACHE_TTL_MS,
+      headers: [],
+      rows: [],
+    });
+    return empty;
   }
 }
 
@@ -369,4 +477,5 @@ export async function ensureSpreadsheetSchema(): Promise<void> {
     }
     invalidateTabCache(tab);
   }
+  tabCache.clear();
 }
