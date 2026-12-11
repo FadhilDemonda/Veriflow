@@ -37,10 +37,10 @@
   --notch-bg: #eef5fc;
   --ticket-perforation-border: var(--border-strong);
 
-  --st-req-bg: #eef2ff;
-  --st-req-border: #a5b4fc;
-  --st-req-text: #3730a3;
-  --st-req-dot: #4f46e5;
+  --st-req-bg: #fce7f6;
+  --st-req-border: #f8ccf0;
+  --st-req-text: #9d174d;
+  --st-req-dot: #ec4899;
 
   --st-prog-bg: #e0f2fe;
   --st-prog-border: #7dd3fc;
@@ -62,6 +62,16 @@
   --st-done-text: #065f46;
   --st-done-dot: #059669;
 
+  --st-hold-bg: #fef3c7;
+  --st-hold-border: #fcd34d;
+  --st-hold-text: #92400e;
+  --st-hold-dot: #f59e0b;
+
+  --st-rej-bg: #ffe4e6;
+  --st-rej-border: #fda4af;
+  --st-rej-text: #9f1239;
+  --st-rej-dot: #e11d48;
+
   --kb-req-bg: #fce7f6;
   --kb-req-border: #f8ccf0;
   --kb-req-dot: #ec4899;
@@ -81,6 +91,14 @@
   --kb-done-bg: #e3deff;
   --kb-done-border: #cbc2ff;
   --kb-done-dot: #7c3aed;
+
+  --kb-hold-bg: #fef3c7;
+  --kb-hold-border: #fcd34d;
+  --kb-hold-dot: #f59e0b;
+
+  --kb-rej-bg: #ffe4e6;
+  --kb-rej-border: #fda4af;
+  --kb-rej-dot: #e11d48;
 
   --text-success: #047857;
   --text-danger: #be123c;
@@ -103,6 +121,8 @@
   --sec-violet-border: rgba(124, 58, 237, 0.35);
   --sec-violet-text: #6d28d9;
 
+  --hero-bg: linear-gradient(135deg, #1a3d63 0%, #0f2947 100%);
+  --cta-verif-bg: #db2777;
   --cta-approve-bg: #15803d;
   --cta-reject-bg: #be123c;
 }
@@ -137,52 +157,70 @@
   --accent-bright: #7cb4dc;
   --accent-ink: #ffffff;
   --notch-bg: #05070c;
-  --ticket-perforation-border: rgba(255, 255, 255, 0.75);
+  --ticket-perforation-border: rgba(148, 184, 218, 0.28);
 
-  --st-req-bg: #1e1b4b;
-  --st-req-border: #6366f1;
-  --st-req-text: #e0e7ff;
-  --st-req-dot: #818cf8;
+  --st-req-bg: #1e111d;
+  --st-req-border: rgba(244, 114, 182, 0.30);
+  --st-req-text: #f9a8d4;
+  --st-req-dot: #ec4899;
 
-  --st-prog-bg: #0c2a4a;
-  --st-prog-border: #0284c7;
-  --st-prog-text: #bae6fd;
+  --st-prog-bg: #0c1f33;
+  --st-prog-border: rgba(56, 189, 248, 0.30);
+  --st-prog-text: #7dd3fc;
   --st-prog-dot: #38bdf8;
 
-  --st-rev-bg: #3b0a1a;
-  --st-rev-border: #e11d48;
-  --st-rev-text: #fecdd3;
-  --st-rev-dot: #fb7185;
+  --st-rev-bg: #241016;
+  --st-rev-border: rgba(251, 113, 133, 0.30);
+  --st-rev-text: #fda4af;
+  --st-rev-dot: #f43f5e;
 
-  --st-uat-bg: #332104;
-  --st-uat-border: #d97706;
-  --st-uat-text: #fde68a;
-  --st-uat-dot: #fbbf24;
+  --st-uat-bg: #21170a;
+  --st-uat-border: rgba(251, 191, 36, 0.28);
+  --st-uat-text: #fcd34d;
+  --st-uat-dot: #f59e0b;
 
-  --st-done-bg: #052e20;
-  --st-done-border: #059669;
-  --st-done-text: #a7f3d0;
-  --st-done-dot: #34d399;
+  --st-done-bg: #08241b;
+  --st-done-border: rgba(52, 211, 153, 0.28);
+  --st-done-text: #6ee7b7;
+  --st-done-dot: #10b981;
 
-  --kb-req-bg: #241221;
-  --kb-req-border: #6b2158;
-  --kb-req-dot: #f472b6;
+  --st-hold-bg: #21180b;
+  --st-hold-border: rgba(251, 191, 36, 0.28);
+  --st-hold-text: #fcd34d;
+  --st-hold-dot: #f59e0b;
 
-  --kb-prog-bg: #0c2130;
-  --kb-prog-border: #155e75;
+  --st-rej-bg: #241016;
+  --st-rej-border: rgba(251, 113, 133, 0.30);
+  --st-rej-text: #fda4af;
+  --st-rej-dot: #f43f5e;
+
+  --kb-req-bg: #100a12;
+  --kb-req-border: rgba(244, 114, 182, 0.24);
+  --kb-req-dot: #ec4899;
+
+  --kb-hold-bg: #110e07;
+  --kb-hold-border: rgba(251, 191, 36, 0.24);
+  --kb-hold-dot: #f59e0b;
+
+  --kb-prog-bg: #071019;
+  --kb-prog-border: rgba(56, 189, 248, 0.24);
   --kb-prog-dot: #38bdf8;
 
-  --kb-uat-bg: #26180a;
-  --kb-uat-border: #78350f;
-  --kb-uat-dot: #fb923c;
+  --kb-uat-bg: #120c07;
+  --kb-uat-border: rgba(251, 146, 60, 0.24);
+  --kb-uat-dot: #f97316;
 
-  --kb-rev-bg: #291018;
-  --kb-rev-border: #881337;
-  --kb-rev-dot: #fb7185;
+  --kb-rev-bg: #12090d;
+  --kb-rev-border: rgba(251, 113, 133, 0.24);
+  --kb-rev-dot: #f43f5e;
 
-  --kb-done-bg: #191430;
-  --kb-done-border: #4c1d95;
+  --kb-done-bg: #0c0a16;
+  --kb-done-border: rgba(167, 139, 250, 0.24);
   --kb-done-dot: #a78bfa;
+
+  --kb-rej-bg: #12090c;
+  --kb-rej-border: rgba(251, 113, 133, 0.24);
+  --kb-rej-dot: #f43f5e;
 
   --text-success: #6ee7b7;
   --text-danger: #fda4af;
@@ -205,6 +243,8 @@
   --sec-violet-border: rgba(139, 92, 246, 0.45);
   --sec-violet-text: #c4b5fd;
 
+  --hero-bg: linear-gradient(135deg, #1a3d63 0%, #0f2947 100%);
+  --cta-verif-bg: #9d174d;
   --cta-approve-bg: #15803d;
   --cta-reject-bg: #be123c;
 }
@@ -281,6 +321,14 @@ textarea:focus-visible {
   box-shadow: 0 6px 16px rgba(10, 25, 49, 0.14);
 }
 
+[data-theme="dark"] .ticket-card {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="dark"] .ticket-card:hover {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
 .ticket-perforation {
   position: relative;
   border-top: 1.5px dashed var(--ticket-perforation-border);
@@ -314,7 +362,6 @@ textarea:focus-visible {
   transform: rotate(-45deg);
 }
 
-.t-request,
 .t-progress,
 .t-revision,
 .t-uat,
@@ -324,8 +371,15 @@ textarea:focus-visible {
   --ticket-border: var(--border-subtle);
 }
 
+.t-request {
+  background: var(--st-req-bg);
+  border: 1px solid var(--st-req-border);
+  --ticket-border: var(--st-req-border);
+  --ticket-perforation-border: var(--st-req-border);
+}
+
 .t-request:hover {
-  border-color: var(--st-req-border);
+  border-color: var(--st-req-dot);
 }
 
 .t-progress:hover {
@@ -342,6 +396,61 @@ textarea:focus-visible {
 
 .t-done:hover {
   border-color: var(--st-done-border);
+}
+
+.t-hold {
+  background: var(--st-hold-bg);
+  border: 1px solid var(--st-hold-border);
+  --ticket-border: var(--st-hold-border);
+  --ticket-perforation-border: var(--st-hold-border);
+}
+
+.t-hold:hover {
+  border-color: var(--st-hold-dot);
+}
+
+.t-rejected {
+  background: var(--st-rej-bg);
+  border: 1px solid var(--st-rej-border);
+  --ticket-border: var(--st-rej-border);
+  --ticket-perforation-border: var(--st-rej-border);
+}
+
+.t-rejected:hover {
+  border-color: var(--st-rej-dot);
+}
+
+.t-verif-pink {
+  background: var(--kb-req-bg);
+  border: 1px solid var(--kb-req-border);
+  --ticket-border: var(--kb-req-border);
+  --ticket-perforation-border: var(--kb-req-border);
+}
+
+.t-verif-pink:hover {
+  border-color: var(--kb-req-dot);
+}
+
+.t-backlog-hold {
+  background: var(--st-hold-bg);
+  border: 1px solid var(--st-hold-border);
+  --ticket-border: var(--st-hold-border);
+  --ticket-perforation-border: var(--st-hold-border);
+}
+
+.t-backlog-hold:hover {
+  border-color: var(--st-hold-dot);
+}
+
+.t-backlog-rej {
+  background: var(--st-rej-bg);
+  border: 1px solid var(--st-rej-border);
+  --ticket-border: var(--st-rej-border);
+  --ticket-perforation-border: var(--st-rej-border);
+}
+
+.t-backlog-rej:hover {
+  border-color: var(--st-rej-dot);
 }
 
 .progress-fill {

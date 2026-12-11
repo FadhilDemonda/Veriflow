@@ -7,8 +7,11 @@ import {
   CheckCheck,
   CheckCircle2,
   Inbox,
+  PauseCircle,
   RotateCcw,
   UserCheck,
+  X,
+  XCircle,
 } from "lucide-react";
 import type { NotificationType, UserNotification } from "@/types/domain";
 
@@ -51,6 +54,16 @@ function getTypeStyle(type: NotificationType) {
         Icon: CheckCircle2,
         wrap: "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]",
       };
+    case "TICKET_ON_HOLD":
+      return {
+        Icon: PauseCircle,
+        wrap: "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]",
+      };
+    case "TICKET_REJECTED":
+      return {
+        Icon: XCircle,
+        wrap: "bg-[var(--st-rej-bg)] border-[var(--st-rej-border)] text-[var(--st-rej-text)]",
+      };
   }
 }
 
@@ -60,7 +73,22 @@ export function NotificationBell() {
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [toastNotif, setToastNotif] = useState<UserNotification | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const initializedRef = useRef(false);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((item: UserNotification) => {
+    setToastNotif(item);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastNotif(null);
+      toastTimerRef.current = null;
+    }, 6000);
+  }, []);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -68,7 +96,20 @@ export function NotificationBell() {
       if (!res.ok) return;
       const json = await res.json();
       if (Array.isArray(json.notifications)) {
-        setNotifications(json.notifications);
+        const list = json.notifications as UserNotification[];
+        if (!initializedRef.current) {
+          for (const n of list) seenIdsRef.current.add(n.notif_id);
+          initializedRef.current = true;
+        } else {
+          const newestUnread = list.find(
+            (n) => !n.is_read && !seenIdsRef.current.has(n.notif_id)
+          );
+          for (const n of list) seenIdsRef.current.add(n.notif_id);
+          if (newestUnread) {
+            showToast(newestUnread);
+          }
+        }
+        setNotifications(list);
       }
       if (typeof json.unread_count === "number") {
         setUnreadCount(json.unread_count);
@@ -78,7 +119,7 @@ export function NotificationBell() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     fetchNotifications();
@@ -87,7 +128,7 @@ export function NotificationBell() {
       if (document.visibilityState === "visible") {
         fetchNotifications();
       }
-    }, 60_000);
+    }, 15_000);
 
     function handleVisibility() {
       if (document.visibilityState === "visible") {
@@ -98,6 +139,9 @@ export function NotificationBell() {
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.clearInterval(timer);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [fetchNotifications]);
@@ -258,6 +302,49 @@ export function NotificationBell() {
           </div>
         </div>
       )}
+
+      {toastNotif && (() => {
+        const { Icon, wrap } = getTypeStyle(toastNotif.type);
+        return (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-50 w-80 sm:w-96 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3.5 flex items-start gap-3"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = toastNotif;
+                setToastNotif(null);
+                handleItemClick(target);
+              }}
+              className="flex-1 min-w-0 flex items-start gap-3 text-left"
+            >
+              <span
+                className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${wrap}`}
+              >
+                <Icon className="w-4 h-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-[var(--text-main)] truncate">
+                  {toastNotif.title}
+                </p>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
+                  {toastNotif.message}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              aria-label="Tutup notifikasi"
+              onClick={() => setToastNotif(null)}
+              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)] shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 }

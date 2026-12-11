@@ -6,19 +6,26 @@ import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
 import { TicketStubCard } from "@/components/TicketStubCard";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { VerifyTicketModal, type VerifyMode } from "@/components/VerifyTicketModal";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
 import { getCurrentMonthRange, isTicketInDateRange, type DateRange } from "@/lib/date-filter";
-import { buildUatLink } from "@/lib/workflow";
+import { buildUatLink, getTaskCategory } from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { TicketSummary } from "@/types/domain";
+import type { TaskCategory, TicketSummary } from "@/types/domain";
 
 export default function DtoTodayPage() {
   const { loading, error, user, users, tickets, reload } = useDtoWorkspace();
   const [dateRange, setDateRange] = useState<DateRange>(() => getCurrentMonthRange());
   const [picFilter, setPicFilter] = useState<string>("MINE");
+  const [categoryFilter, setCategoryFilter] = useState<"ALL" | TaskCategory>("ALL");
   const [busyId, setBusyId] = useState("");
   const [actionError, setActionError] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [verifyState, setVerifyState] = useState<{
+    open: boolean;
+    mode: VerifyMode;
+    ticket: TicketSummary | null;
+  }>({ open: false, mode: "WORK", ticket: null });
 
   if (loading || !user) {
     return (
@@ -32,6 +39,7 @@ export default function DtoTodayPage() {
   const picFilteredTickets = dateFilteredTickets.filter((t) => {
     if (picFilter === "MINE" && t.executor_nik !== user.nik) return false;
     if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
+    if (categoryFilter !== "ALL" && getTaskCategory(t) !== categoryFilter) return false;
     return true;
   });
 
@@ -63,26 +71,9 @@ export default function DtoTodayPage() {
     }
   }
 
-  async function handleStartWork(ticket: TicketSummary) {
+  function openVerify(mode: VerifyMode, ticket: TicketSummary) {
     setActionError("");
-    setBusyId(ticket.ticket_id);
-    try {
-      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}/transition`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "START_WORK", version: ticket.version }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        setActionError(json.error || "Gagal memulai pengerjaan.");
-        return;
-      }
-      await reload();
-    } catch {
-      setActionError("Koneksi bermasalah saat memulai pengerjaan.");
-    } finally {
-      setBusyId("");
-    }
+    setVerifyState({ open: true, mode, ticket });
   }
 
   async function handleCopyUatLink(ticket: TicketSummary) {
@@ -102,8 +93,8 @@ export default function DtoTodayPage() {
     badgeClass: string;
   }> = [
     {
-      title: "Request",
-      emptyText: "Tidak ada request baru pada rentang tanggal ini.",
+      title: "Perlu Verifikasi",
+      emptyText: "Tidak ada antrean verifikasi baru pada rentang tanggal ini.",
       items: requestList,
       dotClass: "bg-[var(--st-req-dot)]",
       badgeClass: "bg-[var(--st-req-bg)] border-[var(--st-req-border)] text-[var(--st-req-text)]",
@@ -137,13 +128,13 @@ export default function DtoTodayPage() {
         ) : null}
 
         <section className="space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-[var(--text-main)]">
                 Halo, {user.full_name}
               </h1>
               <p className="text-sm text-[var(--text-muted)] mt-1">
-                Fokus pekerjaan aktif hari ini: Request, {inProgressLabel}, dan Revisi.
+                Fokus pekerjaan aktif hari ini: Perlu Verifikasi, {inProgressLabel}, dan Revisi.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -158,6 +149,32 @@ export default function DtoTodayPage() {
                 ]}
                 className="min-w-[165px]"
               />
+              <div
+                role="group"
+                aria-label="Filter kategori"
+                className="inline-flex rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1 text-xs"
+              >
+                {(
+                  [
+                    { key: "ALL", label: "Semua" },
+                    { key: "SPRINT", label: "Sprint" },
+                    { key: "PROJEK", label: "Projek" },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setCategoryFilter(c.key)}
+                    className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                      categoryFilter === c.key
+                        ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
               <DateRangeFilter value={dateRange} onChange={setDateRange} />
             </div>
           </div>
@@ -165,7 +182,7 @@ export default function DtoTodayPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
               {
-                label: "Request",
+                label: "Perlu Verifikasi",
                 val: requestList.length,
                 icon: Inbox,
                 iconWrap: "bg-[var(--st-req-bg)] text-[var(--st-req-text)] border border-[var(--st-req-border)]",
@@ -228,8 +245,7 @@ export default function DtoTodayPage() {
                     ticket={t}
                     users={users}
                     busy={busyId === t.ticket_id}
-                    onClaimPic={handleClaimPic}
-                    onStartWork={handleStartWork}
+                    onVerify={(item) => openVerify("WORK", item)}
                     onCopyUatLink={handleCopyUatLink}
                     copiedId={copiedId}
                     hideStatusBadge
@@ -240,6 +256,16 @@ export default function DtoTodayPage() {
           </section>
         ))}
       </div>
+
+      <VerifyTicketModal
+        open={verifyState.open}
+        mode={verifyState.mode}
+        ticket={verifyState.ticket}
+        users={users}
+        currentUserNik={user.nik}
+        onClose={() => setVerifyState((prev) => ({ ...prev, open: false }))}
+        onDone={reload}
+      />
     </DtoShell>
   );
 }

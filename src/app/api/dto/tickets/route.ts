@@ -69,6 +69,11 @@ export async function POST(req: Request) {
         ? summarizeFormPayload(parsed.data.form_type, parsed.data.form_payload)
         : "");
 
+    const initialStatus =
+      parsed.data.status === "SUBMITTED" && parsed.data.executor_nik.trim().length > 0
+        ? "IN_PROGRESS"
+        : parsed.data.status;
+
     const repo = getRepo();
     const ticket = await repo.createTicket({
       source_type: "INTERNAL_TASK",
@@ -91,7 +96,7 @@ export async function POST(req: Request) {
       deliverable_url: parsed.data.deliverable_url,
       executor_nik: parsed.data.executor_nik,
       date_str: parsed.data.date_str,
-      status: parsed.data.status,
+      status: initialStatus,
     });
 
     await repo.appendLog({

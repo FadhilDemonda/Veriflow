@@ -178,4 +178,32 @@ describe("computeTicketResponseTimes", () => {
       ["uat_to_approve", "PENDING", "Belum UAT"],
     ]);
   });
+
+  it("shows Ditunda for ON_HOLD and NA (Ditolak) for REJECTED", () => {
+    const onHoldMetrics = computeTicketResponseTimes(
+      {
+        created_at: "2026-12-10T01:00:00.000Z",
+        status: "ON_HOLD",
+        source_type: "UNIT_REQUEST",
+        current_uat_cycle: 0,
+      },
+      []
+    );
+    expect(onHoldMetrics.map((m) => m.durationText)).toEqual(["Ditunda", "Ditunda", "Ditunda"]);
+
+    const rejectedMetrics = computeTicketResponseTimes(
+      {
+        created_at: "2026-12-10T01:00:00.000Z",
+        status: "REJECTED",
+        source_type: "UNIT_REQUEST",
+        current_uat_cycle: 0,
+      },
+      []
+    );
+    expect(rejectedMetrics.map((m) => [m.status, m.durationText, m.note])).toEqual([
+      ["NA", "—", "Ditolak"],
+      ["NA", "—", "Ditolak"],
+      ["NA", "—", "Ditolak"],
+    ]);
+  });
 });

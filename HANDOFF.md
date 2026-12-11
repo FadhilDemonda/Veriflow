@@ -1,40 +1,37 @@
 # Project Handoff — Ruang DTO (Veriflow)
-_Last updated: 2026-12-10 | Branch: `main` (`4bfff82` + uncommitted local changes) | Env: Next.js 15 (`DATA_SOURCE=sheets`)_
+_Last updated: 2026-12-11 | Branch: `main` (HEAD `b3e1fbc` + uncommitted changes in `src/`) | Env: Next.js 15 (`DATA_SOURCE=sheets`)_
 
 ## 1. Current State
-- **Live Deploy & Repo:** GitHub `FadhilDemonda/Veriflow` (`main`); Netlify `https://veriflow-dto.netlify.app` (siteId `5485e7fd-4dd0-4760-983c-091cef4ab607`, Next.js Runtime v5 via `netlify.toml`, Google Fonts dimuat via `<link>` di `layout.tsx`).
-- **Google Sheets Live (`1-KYXeu_n4hkuNTzb0KWWqPDIMzdXzjff0OwG_-HMe_o`):** Service Account aktif; seluruh tab operasional (`users`, `tickets`, `work_tasks`, `uat_items`, `ticket_logs`, `recap_entries`) + 6 tab master (`Unit` 55 unit, `MASTER_USER`, `MASTER_FORM`, `MASTER_REMINDER`, `MASTER_UAT_TEMPLATE`, `MASTER_REKAP` 46 baris) sudah tersinkron.
-- **UI & UX Selesai:**
-  - Teks putih pada semua header/tabel `--bg-sidebar`, sidebar biru tua juga di Dark Mode, header kartu *Kirim ke Review UAT* bergradien biru tua.
-  - Sub-poin Pengerjaan diubah menjadi **Reminder Pengerjaan** (grid card bernomor 2 kolom tanpa checkbox/progress, default otomatis dari `MASTER_REMINDER`, validasi input kosong).
-  - Halaman publik UAT (`/u/[id]`): judul *Form UAT*, tombol *Revisi / Tambahan*.
-  - Detail tiket (`/dto/tickets/[id]`): sidebar tetap freeze saat loading + cache detail per `ticketId`.
-  - Form **Tambah Tugas Internal DTO** (`/dto/new`) & **Rekapan DTO** (`/dto/recap`): dropdown sinkron ke `MASTER_REKAP` + `Unit`, label `(Herbarium)` & placeholder link default dihapus.
-- **Perubahan Lokal Belum Di-commit (sudah lolos `npm.cmd test` 24/24 & `tsc --noEmit`):**
-  - Default tema diubah ke **Light Mode** (`layout.tsx`, `ThemeToggle.tsx`, `globals.css`).
-  - Field **Jabatan Pemohon** di `/` menjadi dropdown `ModernSelect` (`Staf`, `Koordinator`, `Supervisor`, `Manajer/ Ka.Instalasi/ Ketua Tim`, `Direktur`).
-  - Form `/` punya validasi top-to-bottom + auto-scroll & sorotan merah ke field wajib kosong pertama.
-  - Progress bar & counter `done/total` dihapus dari kartu Kanban (`/dto/kanban`).
+- **Live Deploy & Repo:** GitHub `FadhilDemonda/Veriflow` (`main`); Netlify `https://veriflow-dto.netlify.app` (siteId `5485e7fd-4dd0-4760-983c-091cef4ab607`).
+- **Verification Status:** `npx.cmd tsc --noEmit` & `npm.cmd test` **39/39 passed** (5 test files: `notifications`, `response-time`, `workflow`, `date-and-form`, `master-data`).
+- **Pushed (`b3e1fbc`):**
+  - Form publik (`/`): simpan `localStorage` Identitas Pemohon (`Reset Identitas`) + reset detail saat `+ Ajukan Request Lain`.
+  - `/dto/new`: disamakan dengan template Form Permintaan Unit (semua field opsional).
+  - Detail tiket: Monitoring **Respon Time** (`Req → Dikerjakan`, `Kerja → UAT #1`, `UAT → Disetujui`), modal **Edit Isi Request**, & **Hapus Request**.
+  - **Notifikasi In-App** global (`NotificationBell.tsx` + tab `notifications` `A:I`) & optimasi Google Sheets (`JWT` singleton, `batchGet`, TTL bertingkat).
+- **Uncommitted in `src/` (siap commit/push):**
+  - Form publik (`/`): default `Jenis Permintaan` kosong (`Harap isi...` merah), header font diperbesar, default `Tanggal Dibutuhkan` otomatis (`Tinggi` +0h, `Sedang` +2h, `Rendah` +5h).
+  - Notifikasi In-App: polling 15s (tab aktif) + TTL `notifications` 15s + floating toast popup.
+  - **Verifikasi Backlog & Kategori:** status `ON_HOLD` (Ditunda) & `REJECTED` (Ditolak) + alasan wajib, `REOPEN_REQUEST`, kategori `SPRINT`/`PROJEK` di `form_payload`, popup 3-tab `VerifyTicketModal.tsx` (`Kerjakan | Tunda | Tolak`).
+  - **Navigasi & View ClickUp:** `/dto/requests` dihapus dari sidebar (redirect ke `/dto/kanban?view=list`); `/dto/kanban` punya switcher **Board (kolom 1 = Verifikasi + panel Ditunda/Ditolak) | List** + filter `Sprint/Projek` & `PIC`.
 
 ## 2. Locked Decisions & Constraints
-- **Keamanan Git:** `data/`, `.env.local`, dan `.netlify/` wajib tetap di `.gitignore` (berisi kredensial Service Account & DB lokal).
-- **Schema Google Sheets:** Range baca `sheets-client.ts` memakai `A:AZ` (tab `tickets` punya 28 kolom `A:AB`); multi-link sebaiknya disimpan dipisahkan `"\n"` dalam kolom string yang sama (`query_doc_url`, `deliverable_url`) tanpa memecah skema.
-- **Transisi Bisnis & Tema:** `UNIT_REQUEST` tetap wajib lewat UAT sebelum `DONE`; palet 5 warna brand + tipografi `Plus Jakarta Sans` & `JetBrains Mono` dipertahankan.
+- **Keamanan Git:** `data/`, `.env.local`, dan `.netlify/` wajib tetap di `.gitignore`.
+- **Schema Google Sheets:** `tickets` (`A:AB`) tidak dipecah — `task_category` disimpan di `form_payload_json`, `ON_HOLD`/`REJECTED` di kolom `status` + alasan di `ticket_logs`, notifikasi di tab `notifications` (`A:I`).
+- **Anti-Reuse `ticket_id`:** `deleteTicket` menghapus `work_tasks`, `uat_items`, & `notifications` terkait, **tidak** menghapus `ticket_logs`.
+- **Alur Wajib:** `UNIT_REQUEST` wajib lewat UAT sebelum `DONE`; pertahankan token tema Light/Dark (`globals.css`) & label `Tugas Saya` saat filter PIC = `Saya Sendiri`.
 
 ## 3. Known Issues / Edge Cases
-- Perubahan lokal terbaru (Light Mode default, dropdown Jabatan Pemohon, auto-scroll validasi form, hapus Progress Kanban) belum di-commit/push ke GitHub.
-- Pastikan link Continuous Deployment GitHub (`FadhilDemonda/Veriflow` → Netlify `veriflow-dto`) sudah tersimpan di dashboard Netlify Brave; jika belum, `git push` tidak otomatis memicu deploy Netlify.
-- Browser yang pernah klik toggle Dark Mode tetap menyimpan `ruang-dto-theme="dark"` di `localStorage` hingga di-toggle manual.
+- Perubahan terbaru di `src/` belum di-commit/push ke `origin/main`; dev server lokal (`npm.cmd run dev`) masih berjalan di `http://localhost:3000`.
+- Upload lampiran (`/api/public/upload`) masih menulis ke disk lokal `data/uploads/` (ephemeral di Netlify serverless).
+- Notifikasi eksternal via Gmail SMTP (`nodemailer` + kolom `email` di `users`/`MASTER_USER`) ditunda untuk fase berikutnya.
 
 ## 4. Next Concrete Steps
-1. **Implementasi Multi-Link (`query_doc_url` & `deliverable_url`):** tambah helper `parseMultiUrls`/`safeExternalUrls`/`joinMultiUrls` (`src/lib/workflow.ts`), buat komponen `src/components/MultiLinkInput.tsx` (+ tombol *Tambah link* & hapus), pasang di `/dto/new`, `/dto/recap`, dan `/dto/tickets/[id]`, serta tampilkan multi-link di tabel `/dto/recap` & halaman UAT `/u/[id]`.
-2. **Commit & Push:** commit perubahan lokal yang tertunda + fitur multi-link ke `origin main` (verifikasi `npm.cmd test` & `tsc --noEmit` dulu).
-3. **Verifikasi Deploy Produksi:** pastikan deploy terbaru di `https://veriflow-dto.netlify.app` berjalan otomatis dari GitHub (atau trigger deploy via Netlify).
+1. Commit & push seluruh perubahan `src/` ke `origin/main` dan verifikasi deploy produksi di `https://veriflow-dto.netlify.app`.
+2. (Opsional Fase 2) Tambah notifikasi Gmail SMTP bila diinginkan (`GMAIL_USER` + `GMAIL_APP_PASSWORD` di Netlify env).
+3. (Opsional) Migrasi `/api/public/upload` dari `data/uploads/` ke `@netlify/blobs` atau Google Drive.
 
 ## 5. Key Files
-- `src/lib/master-data.ts`, `src/lib/repo/sheets-client.ts`, `src/lib/repo/sheets-repo.ts` — Sinkronisasi tab master & operasional Google Sheets
-- `src/app/page.tsx`, `src/lib/form-templates.ts` — Form publik, dropdown Jabatan Pemohon, auto-scroll validasi, & konstanta master
-- `src/app/dto/new/page.tsx`, `src/app/dto/recap/page.tsx`, `src/app/api/dto/master-recap/route.ts` — Tugas internal & Rekapan DTO dengan dropdown `MASTER_REKAP`
-- `src/app/dto/tickets/[id]/page.tsx`, `src/app/dto/kanban/page.tsx`, `src/lib/use-dto-workspace.ts` — Detail tiket (Reminder, cache, sidebar freeze) & Kanban
-- `src/app/layout.tsx`, `src/app/globals.css`, `src/components/ThemeToggle.tsx` — Default Light Mode & tipografi stylesheet
-- `scripts/seed-master-rekap.ts`, `scripts/export-master-xlsx.ts` — Seed `MASTER_REKAP` ke Sheets & export workbook master
+- `src/components/VerifyTicketModal.tsx`, `src/components/EditRequestModal.tsx`, `src/components/NotificationBell.tsx` — Modal verifikasi 3-tab, edit request, dan lonceng notif + toast
+- `src/app/dto/page.tsx`, `src/app/dto/kanban/page.tsx`, `src/app/dto/tickets/[id]/page.tsx`, `src/app/page.tsx`, `src/app/u/[id]/page.tsx` — Hari Ini, Board/List Kanban, Detail Tiket, Form Publik, UAT Publik
+- `src/lib/workflow.ts`, `src/lib/response-time.ts`, `src/lib/notifications.ts`, `src/lib/repo/sheets-client.ts`, `src/lib/repo/sheets-repo.ts` — State machine, respon time, notif global, dan `batchGet` Sheets

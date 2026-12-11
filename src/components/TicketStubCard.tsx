@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Check, Copy, UserCheck } from "lucide-react";
+import { ArrowRight, Check, Copy, PauseCircle, UserCheck, XCircle } from "lucide-react";
 import type { PublicDtoUser, TicketStatus, TicketSummary } from "@/types/domain";
-import { STATUS_LABELS } from "@/lib/workflow";
+import { getTaskCategory, STATUS_LABELS } from "@/lib/workflow";
 
 interface TicketStubCardProps {
   ticket: TicketSummary;
   users: PublicDtoUser[];
   busy?: boolean;
   onClaimPic?: (ticket: TicketSummary) => void;
+  onVerify?: (ticket: TicketSummary) => void;
   onStartWork?: (ticket: TicketSummary) => void;
+  onHold?: (ticket: TicketSummary) => void;
+  onReject?: (ticket: TicketSummary) => void;
   onCopyUatLink?: (ticket: TicketSummary) => void;
   copiedId?: string;
   hideStatusBadge?: boolean;
@@ -42,18 +45,32 @@ const CARD_TONE: Record<TicketStatus, { cardClass: string; badgeStyle: string; d
     badgeStyle: "bg-[var(--st-done-bg)] text-[var(--st-done-text)]",
     dotVar: "var(--st-done-dot)",
   },
+  ON_HOLD: {
+    cardClass: "t-hold",
+    badgeStyle: "bg-[var(--st-hold-bg)] text-[var(--st-hold-text)]",
+    dotVar: "var(--st-hold-dot)",
+  },
+  REJECTED: {
+    cardClass: "t-rejected",
+    badgeStyle: "bg-[var(--st-rej-bg)] text-[var(--st-rej-text)]",
+    dotVar: "var(--st-rej-dot)",
+  },
 };
 
 export function TicketStubCard({
   ticket,
   busy = false,
   onClaimPic,
+  onVerify,
   onStartWork,
+  onHold,
+  onReject,
   onCopyUatLink,
   copiedId,
   hideStatusBadge = false,
 }: TicketStubCardProps) {
   const tone = CARD_TONE[ticket.status];
+  const category = getTaskCategory(ticket);
 
   return (
     <article className={`ticket-card p-[18px] cursor-pointer ${tone.cardClass}`}>
@@ -67,6 +84,17 @@ export function TicketStubCard({
             <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--accent-bright)] truncate">
               {ticket.unit}
             </span>
+            {category && (
+              <span
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${
+                  category === "SPRINT"
+                    ? "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]"
+                    : "bg-[var(--sec-violet-soft)] border-[var(--sec-violet-border)] text-[var(--sec-violet-text)]"
+                }`}
+              >
+                {category}
+              </span>
+            )}
           </div>
           {!hideStatusBadge && (
             <span
@@ -112,7 +140,19 @@ export function TicketStubCard({
         </div>
 
         <div className="relative z-10 flex items-center gap-1.5 shrink-0">
-          {ticket.status === "SUBMITTED" && !ticket.executor_nik && onClaimPic ? (
+          {ticket.status === "SUBMITTED" && onVerify ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onVerify(ticket)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+            >
+              Verifikasi
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
+
+          {ticket.status === "SUBMITTED" && !onVerify && !ticket.executor_nik && onClaimPic ? (
             <button
               type="button"
               disabled={busy}
@@ -121,6 +161,30 @@ export function TicketStubCard({
             >
               <UserCheck className="w-3.5 h-3.5" />
               Ambil PIC
+            </button>
+          ) : null}
+
+          {ticket.status === "SUBMITTED" && onHold ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onHold(ticket)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-xs font-semibold text-[var(--st-hold-text)] hover:brightness-110 disabled:opacity-50"
+            >
+              <PauseCircle className="w-3.5 h-3.5" />
+              Tunda
+            </button>
+          ) : null}
+
+          {ticket.status === "SUBMITTED" && onReject ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReject(ticket)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--st-rej-bg)] border border-[var(--st-rej-border)] text-xs font-semibold text-[var(--st-rej-text)] hover:brightness-110 disabled:opacity-50"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              Tolak
             </button>
           ) : null}
 

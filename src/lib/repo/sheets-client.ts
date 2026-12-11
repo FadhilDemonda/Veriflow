@@ -146,6 +146,7 @@ export interface SheetRowRecord {
   data: Record<string, string>;
 }
 
+const NOTIF_CACHE_TTL_MS = 15_000;
 const OP_CACHE_TTL_MS = 30_000;
 const MASTER_CACHE_TTL_MS = 5 * 60_000;
 
@@ -161,6 +162,7 @@ function isMasterTab(tab: SheetTabName): boolean {
 }
 
 function getTabTtlMs(tab: SheetTabName): number {
+  if (tab === "notifications") return NOTIF_CACHE_TTL_MS;
   return isMasterTab(tab) ? MASTER_CACHE_TTL_MS : OP_CACHE_TTL_MS;
 }
 

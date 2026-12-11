@@ -101,6 +101,8 @@ export function computeTicketResponseTimes(
   const tApprove = validIso(approveLog?.created_at);
 
   const doneWithoutUat = ticket.status === "DONE" && !tUat1;
+  const isRejected = ticket.status === "REJECTED";
+  const isOnHold = ticket.status === "ON_HOLD";
 
   // 1. Req -> Dikerjakan
   const reqWorkMs = diffMs(tReq, tWork);
@@ -114,6 +116,17 @@ export function computeTicketResponseTimes(
           status: "DONE",
           startAt: tReq,
           endAt: tWork,
+        }
+      : isRejected
+      ? {
+          key: "req_to_work",
+          label: "Req → Dikerjakan",
+          durationMs: null,
+          durationText: "—",
+          status: "NA",
+          startAt: tReq,
+          endAt: null,
+          note: "Ditolak",
         }
       : ticket.status === "DONE" && !tWork
       ? {
@@ -130,7 +143,7 @@ export function computeTicketResponseTimes(
           key: "req_to_work",
           label: "Req → Dikerjakan",
           durationMs: null,
-          durationText: "Belum mulai",
+          durationText: isOnHold ? "Ditunda" : "Belum mulai",
           status: "PENDING",
           startAt: tReq,
           endAt: null,
@@ -149,6 +162,17 @@ export function computeTicketResponseTimes(
           startAt: tWork,
           endAt: tUat1,
         }
+      : isRejected
+      ? {
+          key: "work_to_uat",
+          label: "Kerja → UAT #1",
+          durationMs: null,
+          durationText: "—",
+          status: "NA",
+          startAt: tWork,
+          endAt: null,
+          note: "Ditolak",
+        }
       : doneWithoutUat
       ? {
           key: "work_to_uat",
@@ -164,7 +188,7 @@ export function computeTicketResponseTimes(
           key: "work_to_uat",
           label: "Kerja → UAT #1",
           durationMs: null,
-          durationText: tWork ? "Menunggu UAT" : "Belum mulai",
+          durationText: isOnHold ? "Ditunda" : tWork ? "Menunggu UAT" : "Belum mulai",
           status: "PENDING",
           startAt: tWork,
           endAt: null,
@@ -193,6 +217,17 @@ export function computeTicketResponseTimes(
           endAt: tApprove,
           note: approveNote,
         }
+      : isRejected
+      ? {
+          key: "uat_to_approve",
+          label: "UAT → Disetujui",
+          durationMs: null,
+          durationText: "—",
+          status: "NA",
+          startAt: tUat1,
+          endAt: null,
+          note: "Ditolak",
+        }
       : doneWithoutUat
       ? {
           key: "uat_to_approve",
@@ -208,7 +243,7 @@ export function computeTicketResponseTimes(
           key: "uat_to_approve",
           label: "UAT → Disetujui",
           durationMs: null,
-          durationText: tUat1 ? "Menunggu ACC" : "Belum UAT",
+          durationText: isOnHold ? "Ditunda" : tUat1 ? "Menunggu ACC" : "Belum UAT",
           status: "PENDING",
           startAt: tUat1,
           endAt: null,

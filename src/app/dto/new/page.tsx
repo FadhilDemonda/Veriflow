@@ -42,6 +42,7 @@ export default function DtoNewTaskPage() {
 
   // Pengaturan Tugas Internal
   const [formType, setFormType] = useState<RequestFormType>("Permintaan Dashboard");
+  const [taskCategory, setTaskCategory] = useState<"" | "SPRINT" | "PROJEK">("");
   const [executorNik, setExecutorNik] = useState("");
   const [status, setStatus] = useState<"SUBMITTED" | "IN_PROGRESS" | "DONE">("IN_PROGRESS");
   const picInitialized = useRef(false);
@@ -171,6 +172,7 @@ export default function DtoNewTaskPage() {
     setError("");
 
     const payload: Record<string, unknown> = {};
+    if (taskCategory) payload.task_category = taskCategory;
     if (requesterRole.trim()) payload.requester_role = requesterRole.trim();
     if (goal.trim()) payload.goal = goal.trim();
     if (endUser.trim()) payload.end_user = endUser.trim();
@@ -272,10 +274,10 @@ export default function DtoNewTaskPage() {
           noValidate
           className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-8 space-y-7"
         >
-          {/* Jenis Permintaan, PIC & Status Awal */}
+          {/* Jenis Permintaan, Kategori, PIC & Status Awal */}
           <div className="rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] p-4 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
                 <label
                   htmlFor="nt-form-type"
                   className="block text-xs font-semibold uppercase tracking-wider text-[var(--accent-bright)] mb-1.5"
@@ -294,6 +296,27 @@ export default function DtoNewTaskPage() {
                     value: ft.value,
                     label: ft.label,
                   }))}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="nt-category"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
+                >
+                  Kategori Tugas
+                </label>
+                <ModernSelect
+                  id="nt-category"
+                  size="md"
+                  value={taskCategory}
+                  onChange={(val) => setTaskCategory(val as "" | "SPRINT" | "PROJEK")}
+                  placeholder="Belum ditentukan"
+                  options={[
+                    { value: "", label: "Belum ditentukan" },
+                    { value: "SPRINT", label: "Sprint" },
+                    { value: "PROJEK", label: "Projek" },
+                  ]}
                 />
               </div>
 
@@ -333,7 +356,7 @@ export default function DtoNewTaskPage() {
                   value={status}
                   onChange={(val) => setStatus(val as "SUBMITTED" | "IN_PROGRESS" | "DONE")}
                   options={[
-                    { value: "SUBMITTED", label: "Request" },
+                    { value: "SUBMITTED", label: "Verifikasi" },
                     { value: "IN_PROGRESS", label: "Dikerjakan" },
                     { value: "DONE", label: "Selesai" },
                   ]}

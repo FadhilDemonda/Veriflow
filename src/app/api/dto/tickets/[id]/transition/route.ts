@@ -4,10 +4,14 @@ import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
 import { ConflictError } from "@/lib/repo/types";
 import { validateTransition } from "@/lib/workflow";
+import { shouldNotifyPicAssignment } from "@/lib/notifications";
 
 const transitionSchema = z.object({
   action: z.enum([
     "START_WORK",
+    "HOLD_TICKET",
+    "REJECT_TICKET",
+    "REOPEN_REQUEST",
     "RETURN_TO_REQUEST",
     "SUBMIT_UAT",
     "COMPLETE_INTERNAL",
@@ -19,6 +23,9 @@ const transitionSchema = z.object({
   query_doc_url: z.string().trim().optional(),
   uat_criteria: z.array(z.string().trim().min(1)).optional(),
   revision_note: z.string().trim().optional(),
+  reason_note: z.string().trim().optional(),
+  task_category: z.enum(["SPRINT", "PROJEK"]).optional(),
+  executor_nik: z.string().trim().optional(),
   version: z.number().int().positive().optional(),
 });
 
@@ -46,7 +53,11 @@ export async function POST(
     const targetStatus =
       parsed.data.action === "START_WORK"
         ? "IN_PROGRESS"
-        : parsed.data.action === "RETURN_TO_REQUEST"
+        : parsed.data.action === "HOLD_TICKET"
+        ? "ON_HOLD"
+        : parsed.data.action === "REJECT_TICKET"
+        ? "REJECTED"
+        : parsed.data.action === "RETURN_TO_REQUEST" || parsed.data.action === "REOPEN_REQUEST"
         ? "SUBMITTED"
         : parsed.data.action === "SUBMIT_UAT"
         ? "UAT_REVIEW"
@@ -64,6 +75,7 @@ export async function POST(
       uatCriteriaCount: criteria.length,
       currentCycleItems,
       revisionNote: parsed.data.revision_note,
+      reasonNote: parsed.data.reason_note,
     });
 
     if (!check.ok) {
@@ -74,17 +86,29 @@ export async function POST(
       ? detail.ticket.current_uat_cycle + 1
       : detail.ticket.current_uat_cycle;
 
+    const nextExecutorNik = check.clearExecutor
+      ? ""
+      : parsed.data.action === "START_WORK" && parsed.data.executor_nik
+      ? parsed.data.executor_nik
+      : check.nextExecutorNik ?? detail.ticket.executor_nik;
+
+    const nextFormPayload = parsed.data.task_category
+      ? {
+          ...(detail.ticket.form_payload ?? {}),
+          task_category: parsed.data.task_category,
+        }
+      : detail.ticket.form_payload;
+
     const updated = await repo.updateTicket(
       id,
       {
         status: targetStatus,
-        executor_nik: check.clearExecutor
-          ? ""
-          : check.nextExecutorNik ?? detail.ticket.executor_nik,
+        executor_nik: nextExecutorNik,
         current_uat_cycle: nextCycle,
         revision_count: check.incrementRevision
           ? detail.ticket.revision_count + 1
           : detail.ticket.revision_count,
+        form_payload: nextFormPayload,
         deliverable_url:
           parsed.data.deliverable_url !== undefined
             ? parsed.data.deliverable_url
@@ -119,9 +143,15 @@ export async function POST(
         targetStatus === "UAT_REVIEW"
           ? `Mengirim UAT ke-${nextCycle} (${criteria.length} poin checklist).`
           : targetStatus === "IN_PROGRESS"
-          ? `Mulai dikerjakan oleh ${session.name}.`
+          ? `Mulai dikerjakan oleh ${session.name}${parsed.data.task_category ? ` (${parsed.data.task_category})` : ""}.`
+          : targetStatus === "ON_HOLD"
+          ? `Ditunda: ${parsed.data.reason_note?.trim() || "-"}`
+          : targetStatus === "REJECTED"
+          ? `Ditolak: ${parsed.data.reason_note?.trim() || "-"}`
+          : parsed.data.action === "REOPEN_REQUEST"
+          ? `Dibuka kembali ke Verifikasi oleh ${session.name}.`
           : targetStatus === "SUBMITTED"
-          ? `Dikembalikan ke Request (PIC dikosongkan) oleh ${session.name}.`
+          ? `Dikembalikan ke Verifikasi (PIC dikosongkan) oleh ${session.name}.`
           : targetStatus === "REVISION"
           ? `Revisi dibuka kembali: ${parsed.data.revision_note?.trim() || "-"}`
           : parsed.data.action === "APPROVE_UAT"
@@ -130,6 +160,44 @@ export async function POST(
           ? `Update / Maintenance diselesaikan langsung oleh ${session.name} tanpa UAT ulang.`
           : "Tugas internal selesai.",
     });
+
+    try {
+      if (parsed.data.action === "HOLD_TICKET") {
+        await repo.createNotification({
+          type: "TICKET_ON_HOLD",
+          ticket_id: updated.ticket_id,
+          recipient_nik: "ALL",
+          actor_name: session.name,
+          title: "Request Ditunda",
+          message: `${session.name} menunda #${updated.ticket_id} — ${updated.title}: ${parsed.data.reason_note?.trim() || "-"}`,
+        });
+      } else if (parsed.data.action === "REJECT_TICKET") {
+        await repo.createNotification({
+          type: "TICKET_REJECTED",
+          ticket_id: updated.ticket_id,
+          recipient_nik: "ALL",
+          actor_name: session.name,
+          title: "Request Ditolak",
+          message: `${session.name} menolak #${updated.ticket_id} — ${updated.title}: ${parsed.data.reason_note?.trim() || "-"}`,
+        });
+      } else if (
+        parsed.data.action === "START_WORK" &&
+        shouldNotifyPicAssignment(detail.ticket.executor_nik, updated.executor_nik, session.nik)
+      ) {
+        const picUser = (await repo.listUsers()).find((u) => u.nik === updated.executor_nik);
+        const picName = picUser?.name || updated.executor_nik;
+        await repo.createNotification({
+          type: "PIC_ASSIGNED",
+          ticket_id: updated.ticket_id,
+          recipient_nik: "ALL",
+          actor_name: session.name,
+          title: "Ditunjuk sebagai PIC",
+          message: `${session.name} menunjuk ${picName} sebagai PIC untuk #${updated.ticket_id} — ${updated.title}`,
+        });
+      }
+    } catch (notifErr) {
+      console.error("Transition notification error:", notifErr);
+    }
 
     return NextResponse.json({ ticket: updated });
   } catch (err) {

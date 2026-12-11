@@ -3,7 +3,11 @@ export type TicketStatus =
   | "IN_PROGRESS"
   | "REVISION"
   | "UAT_REVIEW"
-  | "DONE";
+  | "DONE"
+  | "ON_HOLD"
+  | "REJECTED";
+
+export type TaskCategory = "SPRINT" | "PROJEK";
 
 export type SourceType = "UNIT_REQUEST" | "INTERNAL_TASK";
 
@@ -138,7 +142,9 @@ export type NotificationType =
   | "NEW_REQUEST"
   | "PIC_ASSIGNED"
   | "UAT_REVISION"
-  | "UAT_APPROVED";
+  | "UAT_APPROVED"
+  | "TICKET_ON_HOLD"
+  | "TICKET_REJECTED";
 
 export interface NotificationItem {
   notif_id: string;

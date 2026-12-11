@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -12,11 +12,11 @@ import {
   FileText,
   FolderKanban,
   GitBranch,
+  Inbox,
   LogOut,
   Menu,
   Plus,
   Search,
-  Ticket as TicketIcon,
   Users,
   X,
 } from "lucide-react";
@@ -35,7 +35,7 @@ interface DtoShellProps {
 
 const NAV_ITEMS = [
   { href: "/dto", label: "Hari Ini", icon: CalendarCheck, exact: true },
-  { href: "/dto/requests", label: "Request", icon: TicketIcon, exact: false },
+  { href: "/dto/verifikasi", label: "Verifikasi", icon: Inbox, exact: false },
   { href: "/dto/kanban", label: "Kanban", icon: FolderKanban, exact: false },
   { href: "/dto/recap", label: "Rekapan DTO", icon: FileSpreadsheet, exact: false },
   { href: "/dto/users", label: "Tim DTO", icon: Users, exact: false },
@@ -63,7 +63,23 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   const router = useRouter();
   const [shortcutQuery, setShortcutQuery] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [maxShortcuts, setMaxShortcuts] = useState(8);
+  const shortcutsWrapRef = useRef<HTMLDivElement>(null);
   const drawerRef = useDialogA11y(mobileOpen, () => setMobileOpen(false));
+  const verifyCount = tickets.filter((t) => t.status === "SUBMITTED").length;
+
+  useEffect(() => {
+    const el = shortcutsWrapRef.current;
+    if (!el) return;
+    const updateCount = () => {
+      const count = Math.max(1, Math.floor((el.clientHeight + 2) / 30));
+      setMaxShortcuts(count);
+    };
+    updateCount();
+    const observer = new ResizeObserver(updateCount);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const q = shortcutQuery.trim().toLowerCase();
   const shortcuts = tickets
@@ -75,7 +91,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
         t.ticket_id.toLowerCase().includes(q)
       );
     })
-    .slice(0, q ? 12 : 6);
+    .slice(0, maxShortcuts);
 
   async function handleLogout() {
     clearDtoWorkspaceCache();
@@ -92,9 +108,9 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   }).format(new Date());
 
   const sidebarContent = (
-    <div className="flex flex-col h-full justify-between p-4 gap-6">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between px-1">
+    <div className="flex flex-col h-full p-4 gap-4 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 gap-5">
+        <div className="flex items-center justify-between px-1 shrink-0">
           <Link href="/dto" className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-xl bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-sm">
               D
@@ -114,7 +130,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
           </button>
         </div>
 
-        <nav aria-label="Navigasi Workspace DTO" className="space-y-1">
+        <nav aria-label="Navigasi Workspace DTO" className="space-y-1 shrink-0">
           {NAV_ITEMS.map((item) => {
             const active = item.exact
               ? pathname === item.href
@@ -132,15 +148,23 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="flex-1 truncate">{item.label}</span>
+                {item.href === "/dto/verifikasi" && verifyCount > 0 && (
+                  <span
+                    aria-label={`${verifyCount} menunggu verifikasi`}
+                    className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold leading-none bg-[var(--cta-verif-bg)] text-white shrink-0"
+                  >
+                    {verifyCount}
+                  </span>
+                )}
               </Link>
             );
           })}
         </nav>
 
         {/* Pintasan Request dengan kotak search real-time */}
-        <div className="space-y-2.5">
-          <div className="px-1 flex items-center justify-between">
+        <div className="flex flex-col flex-1 min-h-0 gap-2.5">
+          <div className="px-1 flex items-center justify-between shrink-0">
             <span className="text-[11px] font-semibold tracking-wider text-[var(--sb-subtle)]">
               PINTASAN REQUEST
             </span>
@@ -153,7 +177,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
             </Link>
           </div>
 
-          <div className="relative">
+          <div className="relative shrink-0">
             <Search className="w-3.5 h-3.5 text-[var(--sb-subtle)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
@@ -165,7 +189,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
             />
           </div>
 
-          <div className="space-y-0.5 max-h-60 overflow-y-auto">
+          <div ref={shortcutsWrapRef} className="flex-1 min-h-0 overflow-hidden space-y-0.5">
             {shortcuts.length === 0 ? (
               <p className="px-2 py-2 text-xs text-[var(--sb-subtle)]">Tidak ditemukan</p>
             ) : (
@@ -195,7 +219,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
       </div>
 
       {/* Profil PIC & Logout */}
-      <div className="pt-4 border-t border-[var(--sb-border)] space-y-2.5">
+      <div className="pt-4 border-t border-[var(--sb-border)] space-y-2.5 shrink-0">
         <div className="flex items-center gap-2.5 px-1">
           <span className="w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0">
             {user.name.slice(0, 2)}

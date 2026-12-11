@@ -262,7 +262,11 @@ function recapToRecord(e: RecapEntry): Record<string, string> {
 function mapNotification(r: Record<string, string>): NotificationItem {
   const rawType = (r.type ?? "").trim();
   const type: NotificationType =
-    rawType === "PIC_ASSIGNED" || rawType === "UAT_REVISION" || rawType === "UAT_APPROVED"
+    rawType === "PIC_ASSIGNED" ||
+    rawType === "UAT_REVISION" ||
+    rawType === "UAT_APPROVED" ||
+    rawType === "TICKET_ON_HOLD" ||
+    rawType === "TICKET_REJECTED"
       ? rawType
       : "NEW_REQUEST";
   return {

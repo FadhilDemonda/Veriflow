@@ -16,6 +16,7 @@ import {
   MessageCircle,
   MoreVertical,
   Paperclip,
+  PauseCircle,
   Pencil,
   Plus,
   RotateCcw,
@@ -24,11 +25,13 @@ import {
   UserCheck,
   Wrench,
   X,
+  XCircle,
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { EditRequestModal } from "@/components/EditRequestModal";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MultiLinkInput } from "@/components/MultiLinkInput";
+import { VerifyTicketModal, type VerifyMode } from "@/components/VerifyTicketModal";
 import { computeTicketResponseTimes, formatShortTimestampId } from "@/lib/response-time";
 import {
   RecapFormModal,
@@ -55,8 +58,9 @@ import {
   STATUS_LABELS,
   buildUatLink,
   buildWaUatUrl,
+  getTaskCategory,
 } from "@/lib/workflow";
-import type { PublicDtoUser, TicketDetail } from "@/types/domain";
+import type { PublicDtoUser, TaskCategory, TicketDetail } from "@/types/domain";
 
 export default function DtoTicketDetailPage() {
   const params = useParams<{ id: string }>();
@@ -101,6 +105,10 @@ export default function DtoTicketDetailPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingTicket, setDeletingTicket] = useState(false);
   const deleteDialogRef = useDialogA11y(deleteConfirmOpen, () => setDeleteConfirmOpen(false));
+  const [verifyState, setVerifyState] = useState<{ open: boolean; mode: VerifyMode }>({
+    open: false,
+    mode: "WORK",
+  });
   const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>(() => ({
     units: [...DEFAULT_UNIT_OPTIONS],
     ruang_lingkup: [...DEFAULT_RECAP_MASTER.ruang_lingkup],
@@ -715,14 +723,71 @@ export default function DtoTicketDetailPage() {
     }
   }
 
+  async function handleReopenRequest() {
+    if (!ticket) return;
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "REOPEN_REQUEST", version: ticket.version }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(json.error || "Gagal membuka kembali request.");
+        return;
+      }
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+      notify("Request dibuka kembali ke tahap Verifikasi.");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleChangeTaskCategory(nextCat: "" | TaskCategory) {
+    if (!ticket) return;
+    const nextPayload = { ...(ticket.form_payload ?? {}) };
+    if (nextCat) {
+      nextPayload.task_category = nextCat;
+    } else {
+      delete nextPayload.task_category;
+    }
+    const res = await fetch(`/api/dto/tickets/${ticket.ticket_id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        version: ticket.version,
+        form_payload: nextPayload,
+      }),
+    });
+    if (res.ok) {
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+      notify(nextCat ? `Kategori diubah ke ${nextCat}.` : "Kategori dikosongkan.");
+    }
+  }
+
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb={`${ticket.ticket_id}`}>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
-              <Link href="/dto/requests" className="hover:text-[var(--text-main)]">
-                ← Request
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+              <Link
+                href={
+                  ticket.status === "SUBMITTED" ||
+                  ticket.status === "ON_HOLD" ||
+                  ticket.status === "REJECTED"
+                    ? "/dto/verifikasi"
+                    : "/dto/kanban"
+                }
+                className="hover:text-[var(--text-main)]"
+              >
+                {ticket.status === "SUBMITTED" ||
+                ticket.status === "ON_HOLD" ||
+                ticket.status === "REJECTED"
+                  ? "← Verifikasi"
+                  : "← Kanban"}
               </Link>
               <span>•</span>
               <span>{ticket.ticket_id}</span>
@@ -730,10 +795,65 @@ export default function DtoTicketDetailPage() {
               <span>{ticket.unit}</span>
               <span>•</span>
               <span>{ticket.work_type}</span>
+              {getTaskCategory(ticket) && (
+                <>
+                  <span>•</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md font-sans text-[10px] font-bold ${
+                      getTaskCategory(ticket) === "SPRINT"
+                        ? "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)]"
+                        : "bg-[var(--sec-violet-soft)] text-[var(--sec-violet-text)]"
+                    }`}
+                  >
+                    {getTaskCategory(ticket)}
+                  </span>
+                </>
+              )}
+              <span>•</span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold border ${
+                  ticket.status === "SUBMITTED"
+                    ? "bg-[var(--st-req-bg)] border-[var(--st-req-border)] text-[var(--st-req-text)]"
+                    : ticket.status === "ON_HOLD"
+                    ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                    : ticket.status === "REJECTED"
+                    ? "bg-[var(--st-rej-bg)] border-[var(--st-rej-border)] text-[var(--st-rej-text)]"
+                    : ticket.status === "IN_PROGRESS"
+                    ? "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]"
+                    : ticket.status === "UAT_REVIEW"
+                    ? "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]"
+                    : ticket.status === "REVISION"
+                    ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+                    : "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
+                }`}
+              >
+                {STATUS_LABELS[ticket.status]}
+              </span>
             </div>
             <h1 className="text-2xl font-bold text-[var(--text-main)] mt-1">{ticket.title}</h1>
             {!ticket.form_payload && ticket.description && (
               <p className="text-sm text-[var(--text-muted)] mt-1">{ticket.description}</p>
+            )}
+            </div>
+
+            {ticket.status !== "SUBMITTED" && ticket.status !== "REJECTED" && (
+              <button
+                type="button"
+                onClick={openAddToRecapModal}
+                className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm hover:border-[var(--accent)] hover:bg-[var(--bg-surface-2)] transition text-left shrink-0"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[var(--sec-emerald-soft)] border border-[var(--sec-emerald-border)] text-[var(--sec-emerald-text)] flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </span>
+                <span className="leading-tight">
+                  <span className="block text-xs font-bold text-[var(--text-main)]">
+                    Tambah ke Rekapan
+                  </span>
+                  <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Catat ke Rekapan DTO
+                  </span>
+                </span>
+              </button>
             )}
           </div>
 
@@ -746,7 +866,7 @@ export default function DtoTicketDetailPage() {
                     setShowUpdateForm(true);
                     setShowReopenForm(false);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#274f73] text-white text-xs font-semibold hover:brightness-110"
                 >
                   <Wrench className="w-3.5 h-3.5" />
                   Update / Maintenance
@@ -764,14 +884,40 @@ export default function DtoTicketDetailPage() {
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={openAddToRecapModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
-              Tambah ke Rekapan
-            </button>
+            {ticket.status === "SUBMITTED" && (
+              <button
+                type="button"
+                onClick={() => setVerifyState({ open: true, mode: "WORK" })}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[var(--cta-verif-bg)] text-white text-xs font-semibold hover:brightness-110 shadow-sm"
+              >
+                Verifikasi →
+              </button>
+            )}
+            {ticket.status === "IN_PROGRESS" && (
+              <button
+                type="button"
+                onClick={() => setVerifyState({ open: true, mode: "HOLD" })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-xs font-semibold text-[var(--st-hold-text)] hover:brightness-110"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                Tunda
+              </button>
+            )}
+            {ticket.status !== "SUBMITTED" && (
+              <ModernSelect
+                ariaLabel="Kategori pekerjaan"
+                value={getTaskCategory(ticket)}
+                onChange={(val) => handleChangeTaskCategory(val as "" | TaskCategory)}
+                searchable={false}
+                size="sm"
+                className="min-w-[145px]"
+                options={[
+                  { value: "", label: "Kategori: Belum" },
+                  { value: "SPRINT", label: "Sprint" },
+                  { value: "PROJEK", label: "Projek" },
+                ]}
+              />
+            )}
             <button
               type="button"
               onClick={() => setEditRequestOpen(true)}
@@ -788,17 +934,52 @@ export default function DtoTicketDetailPage() {
               <Trash2 className="w-3.5 h-3.5" />
               Hapus
             </button>
-            <span
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
-                ticket.status === "DONE"
-                  ? "bg-[var(--st-done-bg)] text-[var(--st-done-text)]"
-                  : "bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[var(--accent-bright)]"
-              }`}
-            >
-              {STATUS_LABELS[ticket.status]}
-            </span>
           </div>
         </div>
+
+        {ticket.status === "SUBMITTED" && (
+          <section className="rounded-2xl bg-[var(--st-req-bg)] border border-[var(--st-req-border)] ring-1 ring-[var(--st-req-dot)]/20 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="mt-1 w-3 h-3 rounded-full bg-[var(--st-req-dot)] shrink-0 ring-4 ring-[var(--st-req-dot)]/20" />
+              <div className="space-y-0.5">
+                <h2 className="text-sm font-bold text-[var(--st-req-text)]">
+                  Request Masih Menunggu Verifikasi
+                </h2>
+                <p className="text-xs text-[var(--st-req-text)]/90">
+                  Tinjau isi request lalu pilih tindak lanjut: Kerjakan (tentukan PIC &amp; Sprint/Projek), Tunda, atau Tolak.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => setVerifyState({ open: true, mode: "WORK" })}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+              >
+                Kerjakan →
+              </button>
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => setVerifyState({ open: true, mode: "HOLD" })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-xs font-semibold text-[var(--st-hold-text)] hover:brightness-95"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                Tunda
+              </button>
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => setVerifyState({ open: true, mode: "REJECT" })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--st-rej-bg)] border border-[var(--st-rej-border)] text-xs font-semibold text-[var(--st-rej-text)] hover:brightness-95"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                Tolak
+              </button>
+            </div>
+          </section>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           <div className="lg:col-span-2 space-y-6">
@@ -879,12 +1060,12 @@ export default function DtoTicketDetailPage() {
                   <div
                     className="p-5 sm:p-6 space-y-4 text-white"
                     style={{
-                      background: "linear-gradient(135deg, #1a3d63 0%, #0f2947 100%)",
+                      background: "var(--hero-bg)",
                     }}
                   >
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       {ticket.form_type && (
-                        <span className="px-3 py-1 rounded-full bg-[#b3cfe5] text-[#0a1931] font-semibold">
+                        <span className="px-3 py-1 rounded-full bg-white/15 border border-white/20 text-white font-semibold">
                           {ticket.form_type}
                         </span>
                       )}
@@ -1057,41 +1238,65 @@ export default function DtoTicketDetailPage() {
                 </section>
               );
             })()}
-            {ticket.status === "SUBMITTED" && (
-              <section className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--text-main)]">
-                    {pic ? `Request ini milik ${pic.name}` : "Request belum memiliki PIC"}
-                  </h2>
-                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                    {pic
-                      ? "Status masih Request. Klik Mulai Kerjakan saat siap berpindah ke kolom Dikerjakan."
-                      : "Ambil PIC atau isi di panel kanan (status tetap Request sampai mulai dikerjakan)."}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {!ticket.executor_nik && (
+            {ticket.status === "ON_HOLD" && (() => {
+              const holdLog = [...logs].reverse().find((l) => l.action === "HOLD_TICKET");
+              return (
+                <section className="bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-bold text-[var(--st-hold-text)]">
+                      Request Sedang Ditunda
+                    </h2>
+                    <p className="text-xs text-[var(--st-hold-text)]">
+                      {holdLog?.note || "Menunggu tindak lanjut dari tim DTO."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={busyAction}
-                      onClick={claimPicOnly}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)]"
+                      onClick={() => setVerifyState({ open: true, mode: "REJECT" })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--st-rej-bg)] border border-[var(--st-rej-border)] text-xs font-semibold text-[var(--st-rej-text)]"
                     >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      Ambil PIC
+                      <XCircle className="w-3.5 h-3.5" />
+                      Tolak
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => setVerifyState({ open: true, mode: "WORK" })}
+                      className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+                    >
+                      Lanjutkan Dikerjakan →
+                    </button>
+                  </div>
+                </section>
+              );
+            })()}
+
+            {ticket.status === "REJECTED" && (() => {
+              const rejLog = [...logs].reverse().find((l) => l.action === "REJECT_TICKET");
+              return (
+                <section className="bg-[var(--st-rej-bg)] border border-[var(--st-rej-border)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-bold text-[var(--st-rej-text)]">
+                      Request Ditolak
+                    </h2>
+                    <p className="text-xs text-[var(--st-rej-text)]">
+                      {rejLog?.note || "Request tidak dapat dilanjutkan."}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     disabled={busyAction}
-                    onClick={startWork}
-                    className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110"
+                    onClick={handleReopenRequest}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
                   >
-                    Mulai Kerjakan →
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Buka Kembali ke Verifikasi
                   </button>
-                </div>
-              </section>
-            )}
+                </section>
+              );
+            })()}
 
             <section className="bg-[var(--bg-surface)] border border-[var(--sec-amber-border)] rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1966,6 +2171,20 @@ export default function DtoTicketDetailPage() {
         onSaved={async () => {
           await Promise.all([loadDetail(), reloadWorkspace()]);
           notify("Isi request diperbarui.");
+        }}
+      />
+
+      {/* Modal Verifikasi Backlog (Sprint/Projek, Tunda, Tolak) */}
+      <VerifyTicketModal
+        open={verifyState.open}
+        mode={verifyState.mode}
+        ticket={ticket}
+        users={users}
+        currentUserNik={user.nik}
+        onClose={() => setVerifyState((prev) => ({ ...prev, open: false }))}
+        onDone={async () => {
+          await Promise.all([loadDetail(), reloadWorkspace()]);
+          notify("Status verifikasi tiket diperbarui.");
         }}
       />
 

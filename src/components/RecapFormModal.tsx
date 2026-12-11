@@ -83,7 +83,7 @@ export function RecapFormModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="recap-modal-title"
-        className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto focus:outline-none shadow-2xl"
+        className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl max-w-4xl w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto focus:outline-none shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <h2 id="recap-modal-title" className="text-base font-bold text-[var(--text-main)]">
@@ -149,8 +149,8 @@ export function RecapFormModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6">
               <label htmlFor="recap-unit" className="block text-xs text-[var(--text-muted)] mb-1">
                 Unit *
               </label>
@@ -165,7 +165,7 @@ export function RecapFormModal({
                 }))}
               />
             </div>
-            <div>
+            <div className="sm:col-span-3">
               <label htmlFor="recap-type" className="block text-xs text-[var(--text-muted)] mb-1">
                 Jenis Kegiatan *
               </label>
@@ -180,7 +180,7 @@ export function RecapFormModal({
                 ).map((j) => ({ value: j, label: j }))}
               />
             </div>
-            <div>
+            <div className="sm:col-span-3">
               <label htmlFor="recap-pic" className="block text-xs text-[var(--text-muted)] mb-1">
                 PIC
               </label>

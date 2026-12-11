@@ -206,7 +206,7 @@ export function ModernSelect({
       </button>
 
       {open && (
-        <div className="absolute z-50 mt-1.5 w-full min-w-[200px] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl overflow-hidden">
+        <div className="absolute z-50 mt-1.5 min-w-full w-max max-w-[min(26rem,85vw)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl overflow-hidden">
           {searchable && (
             <div className="p-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-2.5 py-1.5 focus-within:border-[var(--accent)]">
@@ -251,7 +251,7 @@ export function ModernSelect({
           <ul
             id={listboxId}
             role="listbox"
-            className="max-h-60 overflow-y-auto p-1 space-y-0.5"
+            className="max-h-72 overflow-y-auto p-1 space-y-0.5"
           >
             {filteredOptions.length === 0 ? (
               <li className="px-3 py-2 text-xs text-[var(--text-muted)]">
@@ -284,7 +284,7 @@ export function ModernSelect({
                             : "text-[var(--text-main)] hover:bg-[var(--bg-surface-2)]"
                       }`}
                     >
-                      <span className="truncate">{opt.label}</span>
+                      <span className="leading-snug">{opt.label}</span>
                       {selectedItem && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </button>
                   </li>

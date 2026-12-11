@@ -1,17 +1,30 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, Calendar, Check, Copy, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  LayoutGrid,
+  List,
+  Plus,
+  Search,
+} from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
+import { ModernSelect } from "@/components/ModernSelect";
+import { VerifyTicketModal, type VerifyMode } from "@/components/VerifyTicketModal";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
 import { getCurrentMonthKey, isTicketInMonth } from "@/lib/date-filter";
 import { getAvatarTone } from "@/lib/ui-colors";
-import { buildUatLink } from "@/lib/workflow";
+import { buildUatLink, getTaskCategory, STATUS_LABELS } from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { TicketStatus, TicketSummary } from "@/types/domain";
+import type { TaskCategory, TicketStatus, TicketSummary } from "@/types/domain";
 
-const COLUMNS: Array<{
+const BOARD_COLUMNS: Array<{
   key: TicketStatus;
   title: string;
   dotClass: string;
@@ -20,10 +33,17 @@ const COLUMNS: Array<{
 }> = [
   {
     key: "SUBMITTED",
-    title: "Request",
+    title: "Verifikasi",
     dotClass: "bg-[var(--kb-req-dot)]",
     colClass: "bg-[var(--kb-req-bg)] border-[var(--kb-req-border)]",
     countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-req-border)] text-[var(--text-main)]",
+  },
+  {
+    key: "ON_HOLD",
+    title: "Ditunda",
+    dotClass: "bg-[var(--kb-hold-dot)]",
+    colClass: "bg-[var(--kb-hold-bg)] border-[var(--kb-hold-border)]",
+    countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-hold-border)] text-[var(--st-hold-text)]",
   },
   {
     key: "IN_PROGRESS",
@@ -53,16 +73,56 @@ const COLUMNS: Array<{
     colClass: "bg-[var(--kb-done-bg)] border-[var(--kb-done-border)]",
     countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-done-border)] text-[var(--text-main)]",
   },
+  {
+    key: "REJECTED",
+    title: "Ditolak",
+    dotClass: "bg-[var(--kb-rej-dot)]",
+    colClass: "bg-[var(--kb-rej-bg)] border-[var(--kb-rej-border)]",
+    countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-rej-border)] text-[var(--st-rej-text)]",
+  },
 ];
+
+const LIST_GROUPS: Array<{
+  key: TicketStatus;
+  title: string;
+  dotClass: string;
+  headerClass: string;
+  badgeClass: string;
+}> = BOARD_COLUMNS.map((c) => ({
+  key: c.key,
+  title: c.title,
+  dotClass: c.dotClass,
+  headerClass: c.colClass,
+  badgeClass: c.countClass,
+}));
 
 export default function DtoKanbanPage() {
   const { loading, error: workspaceError, user, users, tickets, reload } = useDtoWorkspace();
-  const [scopeFilter, setScopeFilter] = useState<"ALL" | "MINE">("ALL");
+  const [viewMode, setViewMode] = useState<"BOARD" | "LIST">("BOARD");
+  const [picFilter, setPicFilter] = useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<"ALL" | TaskCategory>("ALL");
   const [monthFilter, setMonthFilter] = useState<string>(() => getCurrentMonthKey());
+  const [statusFilter, setStatusFilter] = useState<"ALL" | TicketStatus>("ALL");
+  const [query, setQuery] = useState("");
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<TicketStatus | null>(null);
   const [toast, setToast] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [verifyState, setVerifyState] = useState<{
+    open: boolean;
+    mode: VerifyMode;
+    ticket: TicketSummary | null;
+  }>({ open: false, mode: "WORK", ticket: null });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("view") === "list") {
+        setViewMode("LIST");
+      }
+    }
+  }, []);
 
   if (loading || !user) {
     return (
@@ -77,9 +137,21 @@ export default function DtoKanbanPage() {
     setTimeout(() => setToast(""), 3000);
   }
 
+  const q = query.trim().toLowerCase();
   const visibleTickets = tickets.filter((t) => {
     if (!isTicketInMonth(t, monthFilter)) return false;
-    if (scopeFilter === "MINE" && t.executor_nik !== user.nik) return false;
+    if (picFilter === "MINE" && t.executor_nik !== user.nik) return false;
+    if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
+    if (categoryFilter !== "ALL" && getTaskCategory(t) !== categoryFilter) return false;
+    if (viewMode === "LIST" && statusFilter !== "ALL" && t.status !== statusFilter) return false;
+    if (viewMode === "LIST" && q) {
+      const hit =
+        t.title.toLowerCase().includes(q) ||
+        t.unit.toLowerCase().includes(q) ||
+        t.ticket_id.toLowerCase().includes(q) ||
+        t.requester_name.toLowerCase().includes(q);
+      if (!hit) return false;
+    }
     return true;
   });
 
@@ -91,11 +163,26 @@ export default function DtoKanbanPage() {
       return;
     }
 
+    if ((ticket.status === "SUBMITTED" || ticket.status === "ON_HOLD") && target === "IN_PROGRESS") {
+      setVerifyState({ open: true, mode: "WORK", ticket });
+      return;
+    }
+
+    if ((ticket.status === "SUBMITTED" || ticket.status === "IN_PROGRESS") && target === "ON_HOLD") {
+      setVerifyState({ open: true, mode: "HOLD", ticket });
+      return;
+    }
+
+    if ((ticket.status === "SUBMITTED" || ticket.status === "ON_HOLD") && target === "REJECTED") {
+      setVerifyState({ open: true, mode: "REJECT", ticket });
+      return;
+    }
+
     const action =
-      ticket.status === "SUBMITTED" && target === "IN_PROGRESS"
-        ? "START_WORK"
-        : ticket.status === "IN_PROGRESS" && target === "SUBMITTED"
+      ticket.status === "IN_PROGRESS" && target === "SUBMITTED"
         ? "RETURN_TO_REQUEST"
+        : (ticket.status === "ON_HOLD" || ticket.status === "REJECTED") && target === "SUBMITTED"
+        ? "REOPEN_REQUEST"
         : target === "DONE" && ticket.source_type === "INTERNAL_TASK"
         ? "COMPLETE_INTERNAL"
         : null;
@@ -144,24 +231,99 @@ export default function DtoKanbanPage() {
     }
   }
 
+  function toggleGroup(key: string) {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
   return (
-    <DtoShell user={user} tickets={tickets} breadcrumb="Kanban Board">
+    <DtoShell user={user} tickets={tickets} breadcrumb="Kanban & Proyek">
       <div className="space-y-5">
         {workspaceError ? (
           <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
             {workspaceError}
           </div>
         ) : null}
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-[var(--text-main)]">Kanban Board Tim DTO</h1>
+            <h1 className="text-2xl font-bold text-[var(--text-main)]">Kanban &amp; Proyek DTO</h1>
             <p className="text-sm text-[var(--text-muted)] mt-0.5">
-              Geser kartu atau gunakan tombol aksi cepat. Request Unit wajib lewat UAT sebelum
-              Selesai.
+              Pantau alur Verifikasi hingga Ditolak dalam tampilan Board (scroll horizontal) atau List.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* View Switcher ala ClickUp */}
+            <div
+              role="group"
+              aria-label="Mode tampilan"
+              className="inline-flex rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("BOARD")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                  viewMode === "BOARD"
+                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Board
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("LIST")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                  viewMode === "LIST"
+                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                List
+              </button>
+            </div>
+
+            <ModernSelect
+              ariaLabel="Filter PIC"
+              value={picFilter}
+              onChange={(val) => setPicFilter(val)}
+              options={[
+                { value: "ALL", label: "Semua PIC" },
+                { value: "MINE", label: `Saya Sendiri (${user.name})` },
+                ...users.map((u) => ({ value: u.nik, label: u.name })),
+              ]}
+              className="min-w-[150px]"
+            />
+
+            <div
+              role="group"
+              aria-label="Filter kategori"
+              className="inline-flex rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1 text-xs"
+            >
+              {(
+                [
+                  { key: "ALL", label: "Semua" },
+                  { key: "SPRINT", label: "Sprint" },
+                  { key: "PROJEK", label: "Projek" },
+                ] as const
+              ).map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setCategoryFilter(c.key)}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition ${
+                    categoryFilter === c.key
+                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex items-center gap-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl px-2.5 py-1">
               <Calendar className="w-3.5 h-3.5 text-[var(--accent-bright)] shrink-0" />
               <input
@@ -194,207 +356,418 @@ export default function DtoKanbanPage() {
                 Semua
               </button>
             </div>
-
-            <div className="inline-flex rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1">
-              <button
-                type="button"
-                onClick={() => setScopeFilter("ALL")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                  scopeFilter === "ALL"
-                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                }`}
-              >
-                Semua Tim
-              </button>
-              <button
-                type="button"
-                onClick={() => setScopeFilter("MINE")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                  scopeFilter === "MINE"
-                    ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                }`}
-              >
-                Tugas Saya
-              </button>
-            </div>
-
-            <Link
-              href="/dto/new"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tugas Baru
-            </Link>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-start">
-          {COLUMNS.map((col) => {
-            const colTickets = visibleTickets.filter((t) => t.status === col.key);
-            const isOver = dragOverCol === col.key;
-            return (
-              <section
-                key={col.key}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverCol(col.key);
-                }}
-                onDragLeave={() => setDragOverCol(null)}
-                onDrop={(e) => handleDrop(e, col.key)}
-                className={`rounded-2xl p-3 space-y-3 border min-h-[340px] transition-colors ${
-                  isOver
-                    ? "ring-2 ring-[var(--accent)] " + col.colClass
-                    : col.colClass
-                }`}
-              >
-                <div className="flex items-center justify-between px-1 pt-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${col.dotClass}`} />
-                    <h2 className="text-xs font-bold tracking-tight text-[var(--text-main)]">
-                      {col.title}
-                    </h2>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full border text-[11px] font-mono font-semibold ${col.countClass}`}
+        {viewMode === "BOARD" ? (
+          <div className="flex gap-3.5 overflow-x-auto pb-3 items-start">
+              {BOARD_COLUMNS.map((col) => {
+                const items = visibleTickets.filter((t) => t.status === col.key);
+                const isOver = dragOverCol === col.key;
+                return (
+                  <div
+                    key={col.key}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverCol(col.key);
+                    }}
+                    onDragLeave={() => setDragOverCol(null)}
+                    onDrop={(e) => handleDrop(e, col.key)}
+                    className={`w-[280px] sm:w-[295px] shrink-0 rounded-2xl border p-3.5 space-y-3 min-h-[280px] transition ${col.colClass} ${
+                      isOver ? "ring-2 ring-[var(--accent)]" : ""
+                    }`}
                   >
-                    {colTickets.length}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {colTickets.map((t) => {
-                    const pic = users.find((u) => u.nik === t.executor_nik);
-                    return (
-                      <article
-                        key={t.ticket_id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, t.ticket_id)}
-                        className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-2.5 shadow-sm md:cursor-grab md:active:cursor-grabbing hover:border-[var(--accent)] transition-colors"
+                    <div className="flex items-center justify-between gap-2 pb-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${col.dotClass}`} />
+                        <h2 className="text-sm font-bold text-[var(--text-main)] truncate">
+                          {col.title}
+                        </h2>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[11px] font-mono font-bold shrink-0 ${col.countClass}`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)]">
-                          <span>{t.ticket_id}</span>
-                          <span>{t.unit}</span>
-                        </div>
+                        {items.length}
+                      </span>
+                    </div>
 
-                        <Link
-                          href={`/dto/tickets/${t.ticket_id}`}
-                          className="block text-xs font-bold text-[var(--text-main)] hover:text-[var(--accent-bright)] leading-snug"
-                        >
-                          {t.title}
-                        </Link>
+                    {col.key === "IN_PROGRESS" && (
+                      <Link
+                        href="/dto/new"
+                        className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent)]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Tambah Tugas Internal
+                      </Link>
+                    )}
 
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] pt-0.5">
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            {pic ? (
-                              <span
-                                className={`w-5 h-5 rounded-full border text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${getAvatarTone(
-                                  pic.nik
-                                )}`}
+                    <div className="space-y-2.5">
+                      {items.length === 0 ? (
+                        <p className="text-xs text-[var(--text-subtle)] text-center py-6">Kosong</p>
+                      ) : (
+                        items.map((t) => {
+                          const pic = users.find((u) => u.nik === t.executor_nik);
+                          const picLabel = pic?.name || t.executor_nik || "—";
+                          const category = getTaskCategory(t);
+                          const neededDate = String(t.form_payload?.needed_date ?? "").trim();
+                          return (
+                            <div
+                              key={t.ticket_id}
+                              draggable
+                              onDragStart={(e) => handleDragStart(e, t.ticket_id)}
+                              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-2.5 cursor-grab active:cursor-grabbing hover:border-[var(--border-strong)] shadow-sm transition"
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-[11px] font-mono font-bold text-[var(--text-subtle)]">
+                                  {t.ticket_id}
+                                </span>
+                                <div className="flex items-center gap-1 min-w-0">
+                                  {category && (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                        category === "SPRINT"
+                                          ? "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)]"
+                                          : "bg-[var(--sec-violet-soft)] text-[var(--sec-violet-text)]"
+                                      }`}
+                                    >
+                                      {category}
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-2)] text-[10px] font-semibold text-[var(--accent-bright)] truncate max-w-[110px]">
+                                    {t.unit}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <Link
+                                href={`/dto/tickets/${t.ticket_id}`}
+                                className="block text-[13px] font-semibold text-[var(--text-main)] hover:text-[var(--accent-bright)] line-clamp-2 leading-snug"
                               >
-                                {pic.name.slice(0, 2)}
-                              </span>
-                            ) : null}
-                            <span className="truncate">{pic ? pic.name : "Belum ada PIC"}</span>
+                                {t.title}
+                              </Link>
+
+                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
+                                {pic ? (
+                                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`w-5 h-5 rounded-full border flex items-center justify-center text-[9px] font-bold shrink-0 ${getAvatarTone(pic.nik)}`}
+                                    >
+                                      {pic.name.slice(0, 2)}
+                                    </span>
+                                    <span className="truncate font-medium text-[var(--text-main)]">
+                                      {picLabel}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="truncate text-[var(--text-subtle)]">
+                                    Belum ada PIC
+                                  </span>
+                                )}
+                                {t.date_str && (
+                                  <span className="font-mono text-[10px] text-[var(--text-subtle)] shrink-0">
+                                    {t.date_str}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {t.status === "SUBMITTED" && (
+                                  <>
+                                    <Link
+                                      href={`/dto/tickets/${t.ticket_id}`}
+                                      className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[11px] font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+                                    >
+                                      Lihat
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setVerifyState({ open: true, mode: "WORK", ticket: t })
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-semibold hover:brightness-110"
+                                    >
+                                      Verifikasi <ArrowRight className="w-3 h-3" />
+                                    </button>
+                                  </>
+                                )}
+                                {t.status === "ON_HOLD" && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setVerifyState({ open: true, mode: "WORK", ticket: t })
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-semibold hover:brightness-110"
+                                  >
+                                    Lanjutkan <ArrowRight className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {t.status === "REJECTED" && (
+                                  <Link
+                                    href={`/dto/tickets/${t.ticket_id}`}
+                                    className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[11px] font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+                                  >
+                                    Lihat
+                                  </Link>
+                                )}
+                                {(t.status === "IN_PROGRESS" || t.status === "REVISION") && (
+                                  <Link
+                                    href={`/dto/tickets/${t.ticket_id}?action=submit-uat`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[11px] font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+                                  >
+                                    Kirim UAT
+                                  </Link>
+                                )}
+                                {t.status === "UAT_REVIEW" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => copyUat(t)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-semibold hover:brightness-110"
+                                  >
+                                    {copiedId === t.ticket_id ? (
+                                      <Check className="w-3 h-3" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                    {copiedId === t.ticket_id ? "Tersalin" : "Link UAT"}
+                                  </button>
+                                )}
+                                {neededDate && (
+                                  <span
+                                    title="Tanggal tenggat"
+                                    className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono text-[var(--text-muted)] shrink-0"
+                                  >
+                                    <Calendar className="w-3 h-3 text-[var(--accent-bright)]" />
+                                    {neededDate}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+        ) : (
+          /* LIST VIEW (ClickUp-style) */
+          <div className="space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div role="tablist" aria-label="Filter status list" className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: "ALL", label: "Semua" },
+                    ...LIST_GROUPS.map((g) => ({ key: g.key, label: g.title })),
+                  ] as Array<{ key: "ALL" | TicketStatus; label: string }>
+                ).map((tab) => {
+                  const active = statusFilter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setStatusFilter(tab.key)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                        active
+                          ? "bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]"
+                          : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-main)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full lg:w-64">
+                <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  aria-label="Cari tiket"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Cari judul, unit, kode..."
+                  className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] pl-8 pr-3 py-2 text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {LIST_GROUPS.filter((g) => statusFilter === "ALL" || statusFilter === g.key).map(
+                (grp) => {
+                  const items = visibleTickets.filter((t) => t.status === grp.key);
+                  if (statusFilter === "ALL" && items.length === 0) return null;
+                  const collapsed = Boolean(collapsedGroups[grp.key]);
+                  return (
+                    <section
+                      key={grp.key}
+                      className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(grp.key)}
+                        className={`w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left transition hover:brightness-[0.98] ${
+                          collapsed ? "" : "border-b"
+                        } ${grp.headerClass}`}
+                      >
+                        <div className="flex items-center gap-2">
+                          {collapsed ? (
+                            <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
+                          )}
+                          <span className={`w-2.5 h-2.5 rounded-full ${grp.dotClass}`} />
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-main)]">
+                            {grp.title}
+                          </h2>
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[11px] font-mono font-bold ${grp.badgeClass}`}
+                          >
+                            {items.length}
                           </span>
                         </div>
+                      </button>
 
-                        <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-1.5">
-                          <Link
-                            href={`/dto/tickets/${t.ticket_id}`}
-                            className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                          >
-                            Detail
-                          </Link>
-
-                          {t.status === "SUBMITTED" && (
-                            <button
-                              type="button"
-                              onClick={() => moveTicket(t, "IN_PROGRESS")}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-semibold"
-                            >
-                              Kerjakan
-                              <ArrowRight className="w-3 h-3" />
-                            </button>
-                          )}
-
-                          {t.status === "IN_PROGRESS" && (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => moveTicket(t, "SUBMITTED")}
-                                className="px-2 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-main)] text-[11px] font-semibold"
-                              >
-                                ← Request
-                              </button>
-                              {t.source_type === "INTERNAL_TASK" ? (
-                                <button
-                                  type="button"
-                                  onClick={() => moveTicket(t, "DONE")}
-                                  className="px-2 py-1 rounded-lg bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[11px] font-semibold"
+                      {!collapsed &&
+                        (items.length === 0 ? (
+                          <p className="p-4 text-xs text-[var(--text-muted)]">
+                            Tidak ada tiket pada status {STATUS_LABELS[grp.key]}.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-[var(--border-subtle)]">
+                            {items.map((t) => {
+                              const pic = users.find((u) => u.nik === t.executor_nik);
+                              const category = getTaskCategory(t);
+                              return (
+                                <div
+                                  key={t.ticket_id}
+                                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[var(--bg-surface-2)]/60 transition"
                                 >
-                                  Selesai ✓
-                                </button>
-                              ) : (
-                                <Link
-                                  href={`/dto/tickets/${t.ticket_id}?action=submit-uat`}
-                                  className="px-2 py-1 rounded-lg bg-[var(--st-uat-bg)] border border-[var(--st-uat-border)] text-[var(--st-uat-text)] text-[11px] font-semibold"
-                                >
-                                  Minta UAT
-                                </Link>
-                              )}
-                            </div>
-                          )}
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
+                                        {t.ticket_id}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--accent-bright)]">
+                                        {t.unit}
+                                      </span>
+                                      {category && (
+                                        <span
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                            category === "SPRINT"
+                                              ? "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)]"
+                                              : "bg-[var(--sec-violet-soft)] text-[var(--sec-violet-text)]"
+                                          }`}
+                                        >
+                                          {category}
+                                        </span>
+                                      )}
+                                      <Link
+                                        href={`/dto/tickets/${t.ticket_id}`}
+                                        className="text-sm font-semibold text-[var(--text-main)] hover:text-[var(--accent-bright)] truncate"
+                                      >
+                                        {t.title}
+                                      </Link>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                                      <span>Pemohon: {t.requester_name || "-"}</span>
+                                      <span>•</span>
+                                      <span>PIC: {pic?.name || t.executor_nik || "Belum ada"}</span>
+                                      {t.date_str && (
+                                        <>
+                                          <span>•</span>
+                                          <span>{t.date_str}</span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
 
-                          {t.status === "REVISION" &&
-                            (t.source_type === "INTERNAL_TASK" ? (
-                              <button
-                                type="button"
-                                onClick={() => moveTicket(t, "DONE")}
-                                className="px-2 py-1 rounded-lg bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[11px] font-semibold"
-                              >
-                                Selesai ✓
-                              </button>
-                            ) : (
-                              <Link
-                                href={`/dto/tickets/${t.ticket_id}?action=submit-uat`}
-                                className="px-2 py-1 rounded-lg bg-[var(--st-uat-bg)] border border-[var(--st-uat-border)] text-[var(--st-uat-text)] text-[11px] font-semibold"
-                              >
-                                Minta UAT
-                              </Link>
-                            ))}
-
-                          {t.status === "UAT_REVIEW" && (
-                            <button
-                              type="button"
-                              onClick={() => copyUat(t)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-[var(--accent-bright)] text-[11px] font-semibold"
-                            >
-                              {copiedId === t.ticket_id ? (
-                                <Check className="w-3 h-3" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                              {copiedId === t.ticket_id ? "Tersalin" : "Link UAT"}
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
+                                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                    {t.status === "SUBMITTED" && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setVerifyState({ open: true, mode: "WORK", ticket: t })
+                                          }
+                                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-semibold hover:brightness-110"
+                                        >
+                                          Kerjakan
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setVerifyState({ open: true, mode: "HOLD", ticket: t })
+                                          }
+                                          className="px-2.5 py-1 rounded-lg bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] text-[11px] font-semibold hover:brightness-95"
+                                        >
+                                          Tunda
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setVerifyState({ open: true, mode: "REJECT", ticket: t })
+                                          }
+                                          className="px-2.5 py-1 rounded-lg bg-[var(--st-rej-bg)] border border-[var(--st-rej-border)] text-[var(--st-rej-text)] text-[11px] font-semibold hover:brightness-95"
+                                        >
+                                          Tolak
+                                        </button>
+                                      </>
+                                    )}
+                                    {t.status === "ON_HOLD" && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setVerifyState({ open: true, mode: "WORK", ticket: t })
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-semibold hover:brightness-110"
+                                      >
+                                        Lanjutkan
+                                      </button>
+                                    )}
+                                    <Link
+                                      href={`/dto/tickets/${t.ticket_id}`}
+                                      className="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+                                    >
+                                      Buka
+                                    </Link>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                    </section>
+                  );
+                }
+              )}
+              {visibleTickets.length === 0 && (
+                <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-8 text-center text-sm text-[var(--text-muted)]">
+                  Tidak ada tiket yang cocok dengan filter saat ini.
                 </div>
-              </section>
-            );
-          })}
-        </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+
+      <VerifyTicketModal
+        open={verifyState.open}
+        mode={verifyState.mode}
+        ticket={verifyState.ticket}
+        users={users}
+        currentUserNik={user.nik}
+        onClose={() => setVerifyState((prev) => ({ ...prev, open: false }))}
+        onDone={reload}
+      />
 
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-[var(--st-rev-text)] text-xs font-semibold shadow-lg"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-main)] shadow-lg"
         >
           {toast}
         </div>

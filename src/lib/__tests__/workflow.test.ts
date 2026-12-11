@@ -3,6 +3,7 @@ import {
   buildWaUatUrl,
   formatRecapCsv,
   formatRecapTsv,
+  getTaskCategory,
   joinMultiUrls,
   normalizeWaNumber,
   parseMultiUrls,
@@ -120,6 +121,48 @@ describe("validateTransition", () => {
       actorNik: "10884",
     });
     expect(res).toEqual({ ok: true, clearExecutor: true });
+  });
+
+  it("enforces reasonNote for ON_HOLD and REJECTED and allows reopen/resume", () => {
+    const submitted: Ticket = { ...baseTicket, status: "SUBMITTED" };
+    expect(
+      validateTransition(submitted, "ON_HOLD", { actorRole: "DTO", actorNik: "10884", reasonNote: "abc" }).ok
+    ).toBe(false);
+    expect(
+      validateTransition(submitted, "ON_HOLD", {
+        actorRole: "DTO",
+        actorNik: "10884",
+        reasonNote: "Menunggu data unit",
+      })
+    ).toEqual({ ok: true });
+
+    expect(
+      validateTransition(submitted, "REJECTED", { actorRole: "DTO", actorNik: "10884", reasonNote: "" }).ok
+    ).toBe(false);
+    expect(
+      validateTransition(submitted, "REJECTED", {
+        actorRole: "DTO",
+        actorNik: "10884",
+        reasonNote: "Duplikat request sebelumnya",
+      })
+    ).toEqual({ ok: true });
+
+    const onHold: Ticket = { ...baseTicket, status: "ON_HOLD", executor_nik: "10912" };
+    expect(
+      validateTransition(onHold, "IN_PROGRESS", { actorRole: "DTO", actorNik: "10884" })
+    ).toEqual({ ok: true, nextExecutorNik: "10912" });
+
+    const rejected: Ticket = { ...baseTicket, status: "REJECTED" };
+    expect(
+      validateTransition(rejected, "SUBMITTED", { actorRole: "DTO", actorNik: "10884" })
+    ).toEqual({ ok: true, clearExecutor: true });
+  });
+
+  it("reads task_category safely from form_payload", () => {
+    expect(getTaskCategory({ form_payload: { task_category: "SPRINT" } })).toBe("SPRINT");
+    expect(getTaskCategory({ form_payload: { task_category: "PROJEK" } })).toBe("PROJEK");
+    expect(getTaskCategory({ form_payload: { task_category: "OTHER" } })).toBe("");
+    expect(getTaskCategory({ form_payload: undefined })).toBe("");
   });
 });
 

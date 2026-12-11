@@ -39,6 +39,21 @@ interface SavedRequesterIdentity {
   requester_wa?: string;
 }
 
+function getDefaultNeededDate(priority: string): string {
+  const normalized = priority.trim().toLowerCase();
+  const offsetDays = normalized.includes("tinggi")
+    ? 0
+    : normalized.includes("rendah")
+    ? 5
+    : 2;
+  const target = new Date();
+  target.setDate(target.getDate() + offsetDays);
+  const year = target.getFullYear();
+  const month = String(target.getMonth() + 1).padStart(2, "0");
+  const day = String(target.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export default function PublicRequestFormPage() {
   const [unitOptions, setUnitOptions] = useState<string[]>(DEFAULT_UNIT_OPTIONS);
   const [formTypes, setFormTypes] = useState<MasterFormTypeOption[]>(() =>
@@ -52,7 +67,7 @@ export default function PublicRequestFormPage() {
     data_purpose: [...DATA_PURPOSE_OPTIONS] as string[],
     output_format: [...DATA_FORMAT_OPTIONS] as string[],
   });
-  const [formType, setFormType] = useState<RequestFormType>("Permintaan Dashboard");
+  const [formType, setFormType] = useState<RequestFormType | "">("");
 
   // Identitas
   const [requesterName, setRequesterName] = useState("");
@@ -66,7 +81,7 @@ export default function PublicRequestFormPage() {
   const [endUser, setEndUser] = useState("");
   const [priority, setPriority] = useState<string>("Sedang");
   const [priorityReason, setPriorityReason] = useState("");
-  const [neededDate, setNeededDate] = useState("");
+  const [neededDate, setNeededDate] = useState(() => getDefaultNeededDate("Sedang"));
   const [attachmentUrl, setAttachmentUrl] = useState("");
   const [attachmentName, setAttachmentName] = useState("");
   const [uploadingFile, setUploadingFile] = useState(false);
@@ -181,12 +196,13 @@ export default function PublicRequestFormPage() {
   }, []);
 
   function resetRequestDetails() {
+    setFormType("");
     setTitle("");
     setGoal("");
     setEndUser("");
     setPriority("Sedang");
     setPriorityReason("");
-    setNeededDate("");
+    setNeededDate(getDefaultNeededDate("Sedang"));
     setAttachmentUrl("");
     setAttachmentName("");
     setDashboardRows([{ scope: "", insight: "" }]);
@@ -263,6 +279,9 @@ export default function PublicRequestFormPage() {
     setError("");
 
     const errors: Record<string, string> = {};
+    if (!formType) {
+      errors.form_type = "Harap isi jenis permintaan terlebih dahulu.";
+    }
     if (requesterName.trim().length < 2) {
       errors.requester_name = "Nama pemohon wajib diisi (min. 2 karakter).";
     }
@@ -294,7 +313,9 @@ export default function PublicRequestFormPage() {
       errors.priority_reason = "Alasan prioritas wajib diisi.";
     }
 
-    if (formType === "Permintaan Dashboard") {
+    if (!formType) {
+      // form_type error already recorded above
+    } else if (formType === "Permintaan Dashboard") {
       const validRows = dashboardRows.filter((r) => r.scope.trim() || r.insight.trim());
       if (validRows.length === 0) {
         errors.dashboard_rows = "Isi minimal 1 baris cakupan & ruang lingkup data dashboard.";
@@ -354,7 +375,9 @@ export default function PublicRequestFormPage() {
       attachment_name: attachmentName.trim(),
     };
 
-    if (formType === "Permintaan Dashboard") {
+    if (!formType) {
+      // form_type error already recorded above
+    } else if (formType === "Permintaan Dashboard") {
       basePayload.dashboard_rows = dashboardRows.filter((r) => r.scope.trim() || r.insight.trim());
       basePayload.period_mode = dashboardPeriod.trim();
       basePayload.access_scope = dashboardAccess.trim();
@@ -432,22 +455,22 @@ export default function PublicRequestFormPage() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-[var(--sb-border)] bg-[var(--bg-sidebar)]">
-        <div className="max-w-4xl mx-auto px-5 py-3.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-sm">
+        <div className="max-w-4xl mx-auto px-5 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-xl bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] flex items-center justify-center font-bold text-base">
               D
             </span>
             <div>
-              <p className="text-sm font-semibold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
-              <p className="text-[11px] text-[var(--sb-muted)]">Form Pengajuan Request Unit</p>
+              <p className="text-base sm:text-lg font-bold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
+              <p className="text-xs sm:text-sm text-[var(--sb-muted)]">Form Pengajuan Request Unit</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <ThemeToggle />
             <Link
               href="/dto/login"
-              className="text-xs font-medium text-[var(--text-main)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] transition-colors"
+              className="text-sm font-medium text-[var(--text-main)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] transition-colors"
             >
               Login Tim DTO
             </Link>
@@ -529,10 +552,10 @@ export default function PublicRequestFormPage() {
         ) : (
           <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 sm:p-8 space-y-6">
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-main)]">
+              <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-main)]">
                 Form Permintaan Unit ke Tim DTO
               </h1>
-              <p className="text-sm text-[var(--text-muted)] mt-1">
+              <p className="text-base text-[var(--text-muted)] mt-1.5">
                 Pilih jenis permintaan terlebih dahulu agar pertanyaan menyesuaikan template.
               </p>
             </div>
@@ -559,6 +582,8 @@ export default function PublicRequestFormPage() {
                   id="form_type"
                   size="md"
                   value={formType}
+                  placeholder="Pilih jenis permintaan..."
+                  className={fieldErrors.form_type ? "rounded-xl ring-1 ring-[var(--st-rev-border)]" : ""}
                   onChange={(val) => {
                     setFormType(val as RequestFormType);
                     setFieldErrors({});
@@ -569,6 +594,11 @@ export default function PublicRequestFormPage() {
                     label: ft.label,
                   }))}
                 />
+                {!formType && (
+                  <p className="text-xs font-medium text-[var(--text-danger)]">
+                    Harap isi jenis permintaan terlebih dahulu.
+                  </p>
+                )}
                 {activeTemplate && (
                   <p className="text-xs text-[var(--text-muted)]">{activeTemplate.subtitle}</p>
                 )}
@@ -745,7 +775,9 @@ export default function PublicRequestFormPage() {
                       value={priority}
                       onChange={(val) => {
                         setPriority(val);
+                        setNeededDate(getDefaultNeededDate(val));
                         clearFieldError("priority");
+                        clearFieldError("needed_date");
                       }}
                       className={fieldErrors.priority ? "rounded-xl ring-1 ring-[var(--st-rev-border)]" : ""}
                       options={fieldOptions.priority.map((p) => ({ value: p, label: p }))}
@@ -829,8 +861,14 @@ export default function PublicRequestFormPage() {
               {/* 3. Rincian Dinamis Sesuai Jenis Permintaan */}
               <fieldset className="space-y-4">
                 <legend className="text-sm font-bold text-[var(--text-main)] border-b border-[var(--border-subtle)] pb-2 w-full">
-                  3. Rincian {formType}
+                  3. Rincian {formType || "Permintaan"}
                 </legend>
+
+                {!formType && (
+                  <p className="text-xs font-medium text-[var(--text-danger)]">
+                    Harap pilih jenis permintaan terlebih dahulu untuk mengisi rincian.
+                  </p>
+                )}
 
                 {formType === "Permintaan Dashboard" && (
                   <div className="space-y-4">

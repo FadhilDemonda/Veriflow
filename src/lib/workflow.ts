@@ -1,6 +1,7 @@
 import type {
   DtoUser,
   PublicDtoUser,
+  TaskCategory,
   Ticket,
   TicketStatus,
   UatItem,
@@ -8,12 +9,20 @@ import type {
 } from "@/types/domain";
 
 export const STATUS_LABELS: Record<TicketStatus, string> = {
-  SUBMITTED: "Request",
+  SUBMITTED: "Verifikasi",
   IN_PROGRESS: "Dikerjakan",
   REVISION: "Revisi",
   UAT_REVIEW: "Menunggu UAT",
   DONE: "Selesai",
+  ON_HOLD: "Ditunda",
+  REJECTED: "Ditolak",
 };
+
+export function getTaskCategory(ticket: Pick<Ticket, "form_payload">): TaskCategory | "" {
+  const raw = ticket.form_payload?.task_category;
+  if (raw === "SPRINT" || raw === "PROJEK") return raw;
+  return "";
+}
 
 export const DEFAULT_UAT_TEMPLATES: Record<WorkType, string[]> = {
   VISUALISASI: [
@@ -35,6 +44,7 @@ export interface TransitionContext {
   uatCriteriaCount?: number;
   currentCycleItems?: UatItem[];
   revisionNote?: string;
+  reasonNote?: string;
 }
 
 export type TransitionResult =
@@ -76,6 +86,42 @@ export function validateTransition(
     }
 
     if (from === "IN_PROGRESS" && targetStatus === "SUBMITTED") {
+      return {
+        ok: true,
+        clearExecutor: true,
+      };
+    }
+
+    if ((from === "SUBMITTED" || from === "IN_PROGRESS") && targetStatus === "ON_HOLD") {
+      if (!ctx.reasonNote || ctx.reasonNote.trim().length < 5) {
+        return {
+          ok: false,
+          statusCode: 400,
+          error: "Alasan penundaan wajib diisi (min. 5 karakter).",
+        };
+      }
+      return { ok: true };
+    }
+
+    if ((from === "SUBMITTED" || from === "ON_HOLD") && targetStatus === "REJECTED") {
+      if (!ctx.reasonNote || ctx.reasonNote.trim().length < 5) {
+        return {
+          ok: false,
+          statusCode: 400,
+          error: "Alasan penolakan wajib diisi (min. 5 karakter).",
+        };
+      }
+      return { ok: true };
+    }
+
+    if (from === "ON_HOLD" && targetStatus === "IN_PROGRESS") {
+      return {
+        ok: true,
+        nextExecutorNik: ticket.executor_nik || ctx.actorNik || "",
+      };
+    }
+
+    if ((from === "ON_HOLD" || from === "REJECTED") && targetStatus === "SUBMITTED") {
       return {
         ok: true,
         clearExecutor: true,

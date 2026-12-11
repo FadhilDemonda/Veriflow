@@ -230,6 +230,30 @@ export default function PublicUatLinkPage() {
 
           <p className="text-sm text-[var(--text-muted)] whitespace-pre-line">{ticket.description}</p>
 
+          {(ticket.status === "ON_HOLD" || ticket.status === "REJECTED") && (() => {
+            const actionName = ticket.status === "ON_HOLD" ? "HOLD_TICKET" : "REJECT_TICKET";
+            const reasonLog = [...logs].reverse().find((l) => l.action === actionName);
+            return (
+              <div
+                className={`rounded-xl border p-4 space-y-1 ${
+                  ticket.status === "ON_HOLD"
+                    ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                    : "bg-[var(--st-rej-bg)] border-[var(--st-rej-border)] text-[var(--st-rej-text)]"
+                }`}
+              >
+                <p className="text-xs font-bold uppercase tracking-wider">
+                  {ticket.status === "ON_HOLD" ? "Status: Ditunda" : "Status: Ditolak"}
+                </p>
+                <p className="text-sm">
+                  {reasonLog?.note ||
+                    (ticket.status === "ON_HOLD"
+                      ? "Permintaan sedang ditunda sementara oleh Tim DTO."
+                      : "Permintaan ini tidak dapat dilanjutkan oleh Tim DTO.")}
+                </p>
+              </div>
+            );
+          })()}
+
           {(deliverableHrefs.length > 0 || queryHrefs.length > 0) && (
             <div className="flex flex-wrap gap-2.5 pt-2">
               {deliverableHrefs.map((href, idx) => (
