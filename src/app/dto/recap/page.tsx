@@ -632,26 +632,45 @@ export default function DtoRecapPage() {
             </div>
 
             <div className="overflow-y-auto space-y-2 pr-1">
-              {importCandidates.map((t) => (
-                <button
-                  key={t.ticket_id}
-                  type="button"
-                  onClick={() => handleImportTicket(t)}
-                  className="w-full text-left rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] hover:border-[var(--accent)] p-3.5 space-y-1 transition"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-bold text-[var(--accent-bright)]">
-                      {t.ticket_id} • {t.unit}
-                    </span>
-                    <span className="text-[11px] text-[var(--text-muted)]">{t.status}</span>
-                  </div>
-                  <p className="text-sm font-semibold text-[var(--text-main)]">{t.title}</p>
-                  <p className="text-[11px] text-[var(--text-muted)] truncate">
-                    Output: {parseMultiUrls(t.deliverable_url).join(", ") || "-"} | Query:{" "}
-                    {parseMultiUrls(t.query_doc_url).join(", ") || "-"}
-                  </p>
-                </button>
-              ))}
+              {importCandidates.map((t) => {
+                const recapCount = entries.filter(
+                  (e) => e.source_ticket_id === t.ticket_id
+                ).length;
+                return (
+                  <button
+                    key={t.ticket_id}
+                    type="button"
+                    onClick={() => handleImportTicket(t)}
+                    className={`w-full text-left rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] hover:border-[var(--accent)] p-3.5 space-y-1 transition ${
+                      recapCount > 0 ? "opacity-85" : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono font-bold text-[var(--accent-bright)]">
+                        {t.ticket_id} • {t.unit}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {t.revision_count > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] text-[10px] font-semibold">
+                            Maintenance {t.revision_count}x
+                          </span>
+                        )}
+                        {recapCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[10px] font-semibold">
+                            ✓ Sudah di Rekapan ({recapCount}x)
+                          </span>
+                        )}
+                        <span className="text-[11px] text-[var(--text-muted)]">{t.status}</span>
+                      </div>
+                    </div>
+                    <p className="text-sm font-semibold text-[var(--text-main)]">{t.title}</p>
+                    <p className="text-[11px] text-[var(--text-muted)] truncate">
+                      Output: {parseMultiUrls(t.deliverable_url).join(", ") || "-"} | Query:{" "}
+                      {parseMultiUrls(t.query_doc_url).join(", ") || "-"}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
