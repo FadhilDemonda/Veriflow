@@ -934,6 +934,16 @@ export default function DtoTicketDetailPage() {
               <Trash2 className="w-3.5 h-3.5" />
               Hapus
             </button>
+            {ticket.source_type === "INTERNAL_TASK" && ticket.status === "IN_PROGRESS" && (
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={completeInternal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-xs font-semibold text-[var(--st-done-text)] hover:brightness-110"
+              >
+                Tandai Selesai ✓
+              </button>
+            )}
           </div>
         </div>
 
@@ -1312,16 +1322,6 @@ export default function DtoTicketDetailPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-3">
-                  {ticket.source_type === "INTERNAL_TASK" && ticket.status === "IN_PROGRESS" && (
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={completeInternal}
-                      className="px-3.5 py-1.5 rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-xs font-semibold text-[var(--st-done-text)]"
-                    >
-                      Tandai Selesai ✓
-                    </button>
-                  )}
                   {ticket.source_type === "INTERNAL_TASK" && ticket.status === "REVISION" && (
                     <button
                       type="button"

@@ -360,7 +360,6 @@ async function main() {
               DATA_FORMAT_OPTIONS.join(" | "),
             ],
           ],
-          Jotform: [["detail_notes", FORM_PAYLOAD_LABELS.detail_notes, "textarea", ""]],
           Alur: [["detail_notes", FORM_PAYLOAD_LABELS.detail_notes, "textarea", ""]],
         };
 

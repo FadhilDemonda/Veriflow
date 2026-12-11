@@ -109,7 +109,7 @@ export default function PublicRequestFormPage() {
   const [dataFilterCriteria, setDataFilterCriteria] = useState("");
   const [dataFormat, setDataFormat] = useState<string>("Excel");
 
-  // Rincian Jotform / Alur
+  // Rincian Alur
   const [detailNotes, setDetailNotes] = useState("");
 
   // Pernyataan
@@ -780,8 +780,30 @@ export default function PublicRequestFormPage() {
                         clearFieldError("needed_date");
                       }}
                       className={fieldErrors.priority ? "rounded-xl ring-1 ring-[var(--st-rev-border)]" : ""}
-                      options={fieldOptions.priority.map((p) => ({ value: p, label: p }))}
+                      options={fieldOptions.priority.map((p) => ({
+                        value: p,
+                        label: p,
+                        description:
+                          p === "Tinggi"
+                            ? "Butuh hari ini"
+                            : p === "Sedang"
+                              ? "Butuh dalam waktu maksimal 2 hari kerja"
+                              : p === "Rendah"
+                                ? "Butuh dalam waktu maksimal 5 hari kerja"
+                                : undefined,
+                      }))}
                     />
+                    {priority && (
+                      <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                        {priority === "Tinggi"
+                          ? "Butuh hari ini"
+                          : priority === "Sedang"
+                            ? "Butuh dalam waktu maksimal 2 hari kerja"
+                            : priority === "Rendah"
+                              ? "Butuh dalam waktu maksimal 5 hari kerja"
+                              : ""}
+                      </p>
+                    )}
                     {fieldErrors.priority && (
                       <p className="text-[11px] font-medium text-[var(--text-danger)] mt-1">{fieldErrors.priority}</p>
                     )}
@@ -1305,7 +1327,7 @@ export default function PublicRequestFormPage() {
                   </div>
                 )}
 
-                {(formType === "Jotform" || formType === "Alur") && (
+                {formType === "Alur" && (
                   <div>
                     <label htmlFor="detail_notes" className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
                       Rincian Kebutuhan {formType}{" "}
@@ -1320,11 +1342,7 @@ export default function PublicRequestFormPage() {
                         setDetailNotes(e.target.value);
                         clearFieldError("detail_notes");
                       }}
-                      placeholder={
-                        formType === "Jotform"
-                          ? "Jelaskan field, alur pengisian, notifikasi, atau tautan Jotform yang ada..."
-                          : "Jelaskan langkah alur kerja / persetujuan antar unit yang dibutuhkan..."
-                      }
+                      placeholder="Jelaskan langkah alur kerja / persetujuan antar unit yang dibutuhkan..."
                       className={`w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)] ${errRing("detail_notes")}`}
                     />
                     {fieldErrors.detail_notes && (

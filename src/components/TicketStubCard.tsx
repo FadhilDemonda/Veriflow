@@ -119,15 +119,24 @@ export function TicketStubCard({
         </h3>
       </div>
 
-      {/* Bagian Bawah: Platform, Analitik, Pemohon + Tombol Aksi */}
+      {/* Bagian Bawah: Prioritas, Tenggat, Pemohon + Tombol Aksi */}
       <div className="ticket-perforation flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-main)] shrink-0">
-              {ticket.platform || "-"}
+            <span
+              title="Prioritas"
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${
+                String(ticket.form_payload?.priority ?? "") === "Tinggi"
+                  ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+                  : String(ticket.form_payload?.priority ?? "") === "Sedang"
+                    ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                    : "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-main)]"
+              }`}
+            >
+              {String(ticket.form_payload?.priority ?? "").trim() || "-"}
             </span>
-            <span className="text-[11px] text-[var(--text-muted)] truncate">
-              {ticket.analytics_type || "-"}
+            <span title="Tenggat" className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+              {String(ticket.form_payload?.needed_date ?? "").trim() || "-"}
             </span>
           </div>
           <span className="h-5 w-px bg-[var(--border-subtle)] shrink-0" aria-hidden="true" />

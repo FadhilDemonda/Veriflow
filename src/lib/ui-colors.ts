@@ -24,12 +24,6 @@ const FORM_TYPE_TONES: Record<string, FormTypeTone> = {
     iconText: "text-[var(--st-done-dot)]",
     activeCard: "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]",
   },
-  Jotform: {
-    badge: "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]",
-    iconWrap: "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]",
-    iconText: "text-[var(--st-uat-dot)]",
-    activeCard: "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]",
-  },
   Alur: {
     badge: "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]",
     iconWrap: "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]",

@@ -49,8 +49,6 @@ function getRequestTypeIcon(t: TicketSummary) {
       return ClipboardList;
     case "Permintaan Data":
       return Database;
-    case "Jotform":
-      return FileText;
     case "Alur":
       return GitBranch;
     default:

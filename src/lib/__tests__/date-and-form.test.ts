@@ -48,7 +48,7 @@ describe("date-filter", () => {
 });
 
 describe("getDefaultUatCriteriaForFormType", () => {
-  it("returns default UAT criteria for all 5 RequestFormType values", () => {
+  it("returns default UAT criteria for all 4 RequestFormType values", () => {
     expect(getDefaultUatCriteriaForFormType("Permintaan Dashboard")).toEqual(
       DEFAULT_UAT_CRITERIA_BY_FORM_TYPE["Permintaan Dashboard"]
     );
@@ -57,9 +57,6 @@ describe("getDefaultUatCriteriaForFormType", () => {
     );
     expect(getDefaultUatCriteriaForFormType("Permintaan Form")).toEqual(
       DEFAULT_UAT_CRITERIA_BY_FORM_TYPE["Permintaan Form"]
-    );
-    expect(getDefaultUatCriteriaForFormType("Jotform")).toEqual(
-      DEFAULT_UAT_CRITERIA_BY_FORM_TYPE.Jotform
     );
     expect(getDefaultUatCriteriaForFormType("Alur")).toEqual(
       DEFAULT_UAT_CRITERIA_BY_FORM_TYPE.Alur
@@ -87,7 +84,7 @@ describe("getDefaultUatCriteriaForFormType", () => {
 });
 
 describe("getDefaultWorkTasksForFormType", () => {
-  it("returns default work tasks for all 5 RequestFormType values", () => {
+  it("returns default work tasks for all 4 RequestFormType values", () => {
     expect(getDefaultWorkTasksForFormType("Permintaan Dashboard")).toEqual(
       DEFAULT_WORK_TASKS_BY_FORM_TYPE["Permintaan Dashboard"]
     );
@@ -96,9 +93,6 @@ describe("getDefaultWorkTasksForFormType", () => {
     );
     expect(getDefaultWorkTasksForFormType("Permintaan Form")).toEqual(
       DEFAULT_WORK_TASKS_BY_FORM_TYPE["Permintaan Form"]
-    );
-    expect(getDefaultWorkTasksForFormType("Jotform")).toEqual(
-      DEFAULT_WORK_TASKS_BY_FORM_TYPE.Jotform
     );
     expect(getDefaultWorkTasksForFormType("Alur")).toEqual(
       DEFAULT_WORK_TASKS_BY_FORM_TYPE.Alur

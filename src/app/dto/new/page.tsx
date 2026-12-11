@@ -87,7 +87,7 @@ export default function DtoNewTaskPage() {
   const [dataFilterCriteria, setDataFilterCriteria] = useState("");
   const [dataFormat, setDataFormat] = useState("");
 
-  // 3. Rincian Jotform / Alur / lainnya (opsional)
+  // 3. Rincian Alur / lainnya (opsional)
   const [detailNotes, setDetailNotes] = useState("");
 
   const [saving, setSaving] = useState(false);
@@ -1027,11 +1027,7 @@ export default function DtoNewTaskPage() {
                     rows={4}
                     value={detailNotes}
                     onChange={(e) => setDetailNotes(e.target.value)}
-                    placeholder={
-                      formType === "Jotform"
-                        ? "Jelaskan field, alur pengisian, notifikasi, atau tautan Jotform yang ada..."
-                        : "Jelaskan langkah alur kerja / persetujuan antar unit yang dibutuhkan..."
-                    }
+                    placeholder="Jelaskan langkah alur kerja / persetujuan antar unit yang dibutuhkan..."
                     className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)]"
                   />
                 </div>

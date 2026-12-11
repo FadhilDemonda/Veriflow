@@ -6,6 +6,7 @@ import { Check, ChevronDown, Search, X } from "lucide-react";
 export interface ModernSelectOption {
   value: string;
   label: string;
+  description?: string;
 }
 
 interface ModernSelectProps {
@@ -20,6 +21,8 @@ interface ModernSelectProps {
   disabled?: boolean;
   className?: string;
   size?: "sm" | "md";
+  allowCustom?: boolean;
+  clearable?: boolean;
 }
 
 export function ModernSelect({
@@ -34,6 +37,8 @@ export function ModernSelect({
   disabled = false,
   className = "",
   size = "sm",
+  allowCustom = false,
+  clearable = false,
 }: ModernSelectProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -253,7 +258,22 @@ export function ModernSelect({
             role="listbox"
             className="max-h-72 overflow-y-auto p-1 space-y-0.5"
           >
-            {filteredOptions.length === 0 ? (
+            {clearable && value && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange("");
+                    setOpen(false);
+                    setSearch("");
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-main)] text-left"
+                >
+                  <span>-- Kosongkan pilihan --</span>
+                </button>
+              </li>
+            )}
+            {filteredOptions.length === 0 && !(allowCustom && search.trim()) ? (
               <li className="px-3 py-2 text-xs text-[var(--text-muted)]">
                 {options.length === 0 ? "Tidak ada pilihan" : "Tidak ada hasil yang cocok"}
               </li>
@@ -273,6 +293,7 @@ export function ModernSelect({
                         optionRefs.current[idx] = el;
                       }}
                       type="button"
+                      title={opt.description}
                       onMouseEnter={() => setActiveIndex(idx)}
                       onKeyDown={(e) => handleOptionKeyDown(e, idx)}
                       onClick={() => selectOption(opt)}
@@ -291,6 +312,23 @@ export function ModernSelect({
                 );
               })
             )}
+            {allowCustom &&
+              search.trim() &&
+              !options.some((o) => o.value.toLowerCase() === search.trim().toLowerCase()) && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(search.trim());
+                      setOpen(false);
+                      setSearch("");
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--accent-bright)] hover:bg-[var(--bg-surface-2)] text-left"
+                  >
+                    <span>Gunakan &ldquo;{search.trim()}&rdquo;</span>
+                  </button>
+                </li>
+              )}
           </ul>
         </div>
       )}

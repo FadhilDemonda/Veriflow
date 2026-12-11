@@ -129,6 +129,8 @@ export function RecapFormModal({
                 value={formState.work_scope}
                 onChange={(val) => setFormState({ ...formState, work_scope: val })}
                 placeholder="Pilih ruang lingkup..."
+                allowCustom
+                clearable
                 options={withCurrentOption(
                   masterOptions.ruang_lingkup,
                   formState.work_scope
@@ -152,13 +154,15 @@ export function RecapFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-6">
               <label htmlFor="recap-unit" className="block text-xs text-[var(--text-muted)] mb-1">
-                Unit *
+                Unit
               </label>
               <ModernSelect
                 id="recap-unit"
                 value={formState.unit}
                 onChange={(val) => setFormState({ ...formState, unit: val })}
                 placeholder="Pilih unit..."
+                allowCustom
+                clearable
                 options={withCurrentOption(masterOptions.units, formState.unit).map((u) => ({
                   value: u,
                   label: u,
@@ -167,13 +171,15 @@ export function RecapFormModal({
             </div>
             <div className="sm:col-span-3">
               <label htmlFor="recap-type" className="block text-xs text-[var(--text-muted)] mb-1">
-                Jenis Kegiatan *
+                Jenis Kegiatan
               </label>
               <ModernSelect
                 id="recap-type"
                 value={formState.work_type}
                 onChange={(val) => setFormState({ ...formState, work_type: val })}
                 placeholder="Pilih jenis kegiatan..."
+                allowCustom
+                clearable
                 options={withCurrentOption(
                   masterOptions.jenis_kegiatan,
                   formState.work_type
@@ -198,11 +204,10 @@ export function RecapFormModal({
 
           <div>
             <label htmlFor="recap-title" className="block text-xs text-[var(--text-muted)] mb-1">
-              Judul *
+              Judul
             </label>
             <input
               id="recap-title"
-              required
               value={formState.title}
               onChange={(e) => setFormState({ ...formState, title: e.target.value })}
               className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
@@ -232,6 +237,8 @@ export function RecapFormModal({
                 value={formState.pillar}
                 onChange={(val) => setFormState({ ...formState, pillar: val })}
                 placeholder="Pilih digitalisasi..."
+                allowCustom
+                clearable
                 options={withCurrentOption(masterOptions.digitalisasi, formState.pillar).map(
                   (d) => ({ value: d, label: d })
                 )}
@@ -249,6 +256,8 @@ export function RecapFormModal({
                 value={formState.platform}
                 onChange={(val) => setFormState({ ...formState, platform: val })}
                 placeholder="Pilih platform..."
+                allowCustom
+                clearable
                 options={withCurrentOption(masterOptions.jenis_digital, formState.platform).map(
                   (p) => ({ value: p, label: p })
                 )}
@@ -266,6 +275,8 @@ export function RecapFormModal({
                 value={formState.analytics_type}
                 onChange={(val) => setFormState({ ...formState, analytics_type: val })}
                 placeholder="Pilih analitik..."
+                allowCustom
+                clearable
                 options={withCurrentOption(masterOptions.analisis, formState.analytics_type).map(
                   (a) => ({ value: a, label: a })
                 )}

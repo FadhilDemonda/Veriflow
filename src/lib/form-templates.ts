@@ -2,7 +2,6 @@ export type RequestFormType =
   | "Permintaan Dashboard"
   | "Permintaan Form"
   | "Permintaan Data"
-  | "Jotform"
   | "Alur";
 
 export const REQUEST_FORM_TYPES: Array<{
@@ -28,12 +27,6 @@ export const REQUEST_FORM_TYPES: Array<{
     label: "Permintaan Data",
     workType: "VISUALISASI",
     subtitle: "Penarikan / ekspor dataset terstruktur untuk akreditasi, penelitian, atau laporan.",
-  },
-  {
-    value: "Jotform",
-    label: "Jotform",
-    workType: "APLIKASI",
-    subtitle: "Pembuatan atau penyesuaian form berbasis Jotform.",
   },
   {
     value: "Alur",
@@ -238,12 +231,6 @@ export const DEFAULT_UAT_CRITERIA_BY_FORM_TYPE: Record<RequestFormType, string[]
     "Data hasil input masuk dengan benar ke output/rekap yang diminta",
     "Tampilan form mudah dipahami dan nyaman diisi pengguna",
   ],
-  Jotform: [
-    "Seluruh pertanyaan, urutan, dan opsi pilihan sudah sesuai",
-    "Aturan wajib isi / logika tampil-sembunyi (conditional) berjalan benar",
-    "Form lancar dibuka dan disubmit (desktop maupun HP)",
-    "Hasil submit tercatat rapi di rekap/tabel (termasuk notifikasi/PDF jika diminta)",
-  ],
   Alur: [
     "Urutan tahapan alur kerja sudah sesuai SOP / kebutuhan unit",
     "Peran dan hak akses tiap pihak di masing-masing tahap sudah tepat",
@@ -281,12 +268,6 @@ export const DEFAULT_WORK_TASKS_BY_FORM_TYPE: Record<RequestFormType, string[]> 
     "Tulis query penarikan data",
     "Cek anomali (NULL, duplikat, total baris/angka) terhadap sumber",
     "Ekspor ke format yang diminta (Excel/CSV/PDF) & rapikan tampilan",
-  ],
-  Jotform: [
-    "Susun pertanyaan, tipe field, & opsi pilihan di Jotform",
-    "Atur validasi wajib isi & conditional logic (tampil/sembunyi)",
-    "Setup integrasi output (Sheets/PDF/notifikasi email jika ada)",
-    "Uji isi & submit dari desktop maupun HP",
   ],
   Alur: [
     "Petakan alur tahapan, status transisi, & role/PIC tiap tahap",
@@ -326,7 +307,7 @@ export function summarizeFormPayload(
   if (priority) parts.push(`Prioritas: ${priority}`);
   if (neededDate) parts.push(`Dibutuhkan: ${neededDate}`);
 
-  if (formType === "Jotform" || formType === "Alur") {
+  if (formType === "Alur") {
     const detail = String(payload.detail_notes ?? "").trim();
     if (detail) parts.push(detail);
   }

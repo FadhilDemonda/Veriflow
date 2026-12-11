@@ -46,6 +46,13 @@ const BOARD_COLUMNS: Array<{
     countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-hold-border)] text-[var(--st-hold-text)]",
   },
   {
+    key: "REJECTED",
+    title: "Ditolak",
+    dotClass: "bg-[var(--kb-rej-dot)]",
+    colClass: "bg-[var(--kb-rej-bg)] border-[var(--kb-rej-border)]",
+    countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-rej-border)] text-[var(--st-rej-text)]",
+  },
+  {
     key: "IN_PROGRESS",
     title: "Dikerjakan",
     dotClass: "bg-[var(--kb-prog-dot)]",
@@ -72,13 +79,6 @@ const BOARD_COLUMNS: Array<{
     dotClass: "bg-[var(--kb-done-dot)]",
     colClass: "bg-[var(--kb-done-bg)] border-[var(--kb-done-border)]",
     countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-done-border)] text-[var(--text-main)]",
-  },
-  {
-    key: "REJECTED",
-    title: "Ditolak",
-    dotClass: "bg-[var(--kb-rej-dot)]",
-    colClass: "bg-[var(--kb-rej-bg)] border-[var(--kb-rej-border)]",
-    countClass: "bg-[var(--bg-surface)]/80 border-[var(--kb-rej-border)] text-[var(--st-rej-text)]",
   },
 ];
 
@@ -410,6 +410,7 @@ export default function DtoKanbanPage() {
                           const picLabel = pic?.name || t.executor_nik || "—";
                           const category = getTaskCategory(t);
                           const neededDate = String(t.form_payload?.needed_date ?? "").trim();
+                          const priority = String(t.form_payload?.priority ?? "").trim();
                           return (
                             <div
                               key={t.ticket_id}
@@ -531,14 +532,32 @@ export default function DtoKanbanPage() {
                                     {copiedId === t.ticket_id ? "Tersalin" : "Link UAT"}
                                   </button>
                                 )}
-                                {neededDate && (
-                                  <span
-                                    title="Tanggal tenggat"
-                                    className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono text-[var(--text-muted)] shrink-0"
-                                  >
-                                    <Calendar className="w-3 h-3 text-[var(--accent-bright)]" />
-                                    {neededDate}
-                                  </span>
+                                {(priority || neededDate) && (
+                                  <div className="ml-auto inline-flex items-center gap-1.5 shrink-0">
+                                    {priority && (
+                                      <span
+                                        title="Prioritas"
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                          priority === "Tinggi"
+                                            ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+                                            : priority === "Sedang"
+                                              ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                                              : "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                                        }`}
+                                      >
+                                        {priority}
+                                      </span>
+                                    )}
+                                    {neededDate && (
+                                      <span
+                                        title="Tanggal tenggat"
+                                        className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--text-muted)] shrink-0"
+                                      >
+                                        <Calendar className="w-3 h-3 text-[var(--accent-bright)]" />
+                                        {neededDate}
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </div>
                             </div>
