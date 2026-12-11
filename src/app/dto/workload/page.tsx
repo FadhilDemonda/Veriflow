@@ -553,7 +553,17 @@ export default function DtoWorkloadPage() {
                         <strong>{w.revision}</strong>
                       </span>
                     )}
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] font-mono text-[11px] font-bold">
+                    <span
+                      className={`px-2 py-0.5 rounded-full border font-mono text-[11px] font-bold ${
+                        w.total === 0
+                          ? "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                          : donePct >= 70
+                            ? "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
+                            : donePct >= 40
+                              ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                              : "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+                      }`}
+                    >
                       {donePct}% selesai
                     </span>
                   </div>
