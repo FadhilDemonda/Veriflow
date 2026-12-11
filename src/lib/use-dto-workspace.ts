@@ -73,6 +73,13 @@ export function useDtoWorkspace(): WorkspaceState {
 
   useEffect(() => {
     reload();
+    const handleSync = () => {
+      reload();
+    };
+    window.addEventListener("dto:sync-workspace", handleSync);
+    return () => {
+      window.removeEventListener("dto:sync-workspace", handleSync);
+    };
   }, [reload]);
 
   return { loading, error, user, users, tickets, reload };

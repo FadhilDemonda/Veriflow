@@ -106,9 +106,9 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
     setSyncing(true);
     try {
       clearDtoWorkspaceCache();
-      await fetch("/api/dto/workspace", { cache: "no-store" });
+      window.dispatchEvent(new CustomEvent("dto:sync-workspace"));
+      await fetch("/api/dto/tickets", { cache: "no-store" });
       router.refresh();
-      window.location.reload();
     } finally {
       setSyncing(false);
     }
