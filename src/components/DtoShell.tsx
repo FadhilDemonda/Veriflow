@@ -157,6 +157,25 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
     }
   }
 
+  async function handleRemoveAvatar() {
+    if (uploadingAvatar || !user.avatar_url) return;
+    setUploadingAvatar(true);
+    try {
+      const res = await fetch(`/api/dto/users/${encodeURIComponent(user.nik)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatar_url: "" }),
+      });
+      if (res.ok) {
+        clearDtoWorkspaceCache();
+        window.dispatchEvent(new CustomEvent("dto:sync-workspace"));
+        router.refresh();
+      }
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
   const todayFormatted = new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
     day: "numeric",
@@ -293,23 +312,37 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
             onChange={handleAvatarChange}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => avatarInputRef.current?.click()}
-            disabled={uploadingAvatar}
-            title="Klik untuk ganti foto profil"
-            className="relative w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden hover:border-[var(--accent)] transition-colors disabled:opacity-60"
-          >
-            {user.avatar_url ? (
-              <img
-                src={user.avatar_url}
-                alt={user.name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              user.name.slice(0, 2)
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={uploadingAvatar}
+              title="Klik untuk ganti foto profil"
+              className="relative w-8 h-8 rounded-full bg-[var(--sb-input-bg)] border border-[var(--sb-border)] text-[var(--sb-icon)] flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden hover:border-[var(--accent)] transition-colors disabled:opacity-60"
+            >
+              {user.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                user.name.slice(0, 2)
+              )}
+            </button>
+            {user.avatar_url && (
+              <button
+                type="button"
+                onClick={handleRemoveAvatar}
+                disabled={uploadingAvatar}
+                aria-label="Hapus foto profil"
+                title="Hapus foto profil"
+                className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-[var(--st-rev-text)] flex items-center justify-center hover:brightness-110 disabled:opacity-60"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
             )}
-          </button>
+          </div>
           <div className="min-w-0">
             <p className="text-xs font-semibold text-[var(--sb-text)] truncate">{user.full_name}</p>
             <p className="text-[11px] text-[var(--sb-muted)] truncate">

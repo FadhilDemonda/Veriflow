@@ -450,11 +450,19 @@ export default function DtoKanbanPage() {
                               <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
                                 {pic ? (
                                   <span className="inline-flex items-center gap-1.5 min-w-0">
-                                    <span
-                                      className={`w-5 h-5 rounded-full border flex items-center justify-center text-[9px] font-bold shrink-0 ${getAvatarTone(pic.nik)}`}
-                                    >
-                                      {pic.name.slice(0, 2)}
-                                    </span>
+                                    {pic.avatar_url ? (
+                                      <img
+                                        src={pic.avatar_url}
+                                        alt={pic.name}
+                                        className="w-5 h-5 rounded-full object-cover border border-[var(--border-subtle)] shrink-0"
+                                      />
+                                    ) : (
+                                      <span
+                                        className={`w-5 h-5 rounded-full border flex items-center justify-center text-[9px] font-bold shrink-0 ${getAvatarTone(pic.nik)}`}
+                                      >
+                                        {pic.name.slice(0, 2)}
+                                      </span>
+                                    )}
                                     <span className="truncate font-medium text-[var(--text-main)]">
                                       {picLabel}
                                     </span>
