@@ -1,7 +1,7 @@
 "use client";
 
 import { RuangDtoLogo } from "@/components/RuangDtoLogo";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -45,6 +45,205 @@ const NAV_ITEMS = [
   { href: "/dto/recap", label: "Rekapan DTO", icon: FileSpreadsheet, exact: false },
   { href: "/dto/users", label: "Tim DTO", icon: Users, exact: false },
 ];
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+let lastActiveNavIndex: number | null = null;
+
+interface SliderState {
+  top: number;
+  height: number;
+  visible: boolean;
+  animate: boolean;
+  ready: boolean;
+}
+
+function SidebarNav({
+  pathname,
+  verifyCount,
+  onNavigate,
+}: {
+  pathname: string;
+  verifyCount: number;
+  onNavigate: () => void;
+}) {
+  const activeIndex = NAV_ITEMS.findIndex((item) =>
+    item.exact ? pathname === item.href : pathname.startsWith(item.href)
+  );
+  const navRef = useRef<HTMLElement | null>(null);
+  const itemRefs = useRef<Array<HTMLAnchorElement | null>>([]);
+  const prevLocalIndexRef = useRef<number | null>(null);
+  const mountFromIndexRef = useRef<number | null>(lastActiveNavIndex);
+  const [slider, setSlider] = useState<SliderState>({
+    top: 0,
+    height: 0,
+    visible: false,
+    animate: false,
+    ready: false,
+  });
+
+  useIsomorphicLayoutEffect(() => {
+    if (activeIndex === -1) {
+      setSlider((prev) => ({ ...prev, visible: false, animate: false, ready: true }));
+      prevLocalIndexRef.current = -1;
+      lastActiveNavIndex = null;
+      return;
+    }
+
+    const toEl = itemRefs.current[activeIndex];
+    if (!toEl || toEl.offsetHeight === 0) return;
+
+    const fromIndex =
+      prevLocalIndexRef.current !== null ? prevLocalIndexRef.current : mountFromIndexRef.current;
+
+    let raf1 = 0;
+    let raf2 = 0;
+
+    if (
+      prevLocalIndexRef.current === null &&
+      fromIndex !== null &&
+      fromIndex >= 0 &&
+      fromIndex !== activeIndex
+    ) {
+      const fromEl = itemRefs.current[fromIndex];
+      if (fromEl && fromEl.offsetHeight > 0) {
+        setSlider({
+          top: fromEl.offsetTop,
+          height: fromEl.offsetHeight,
+          visible: true,
+          animate: false,
+          ready: true,
+        });
+        raf1 = requestAnimationFrame(() => {
+          raf2 = requestAnimationFrame(() => {
+            const target = itemRefs.current[activeIndex];
+            if (!target || target.offsetHeight === 0) return;
+            setSlider({
+              top: target.offsetTop,
+              height: target.offsetHeight,
+              visible: true,
+              animate: true,
+              ready: true,
+            });
+            prevLocalIndexRef.current = activeIndex;
+            lastActiveNavIndex = activeIndex;
+          });
+        });
+      } else {
+        setSlider({
+          top: toEl.offsetTop,
+          height: toEl.offsetHeight,
+          visible: true,
+          animate: false,
+          ready: true,
+        });
+        prevLocalIndexRef.current = activeIndex;
+        lastActiveNavIndex = activeIndex;
+      }
+    } else if (
+      prevLocalIndexRef.current !== null &&
+      prevLocalIndexRef.current >= 0 &&
+      prevLocalIndexRef.current !== activeIndex
+    ) {
+      setSlider({
+        top: toEl.offsetTop,
+        height: toEl.offsetHeight,
+        visible: true,
+        animate: true,
+        ready: true,
+      });
+      prevLocalIndexRef.current = activeIndex;
+      lastActiveNavIndex = activeIndex;
+    } else {
+      setSlider({
+        top: toEl.offsetTop,
+        height: toEl.offsetHeight,
+        visible: true,
+        animate: false,
+        ready: true,
+      });
+      prevLocalIndexRef.current = activeIndex;
+      lastActiveNavIndex = activeIndex;
+    }
+
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [activeIndex]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || activeIndex === -1) return;
+
+    let isFirst = true;
+    const observer = new ResizeObserver(() => {
+      if (isFirst) {
+        isFirst = false;
+        return;
+      }
+      const target = itemRefs.current[activeIndex];
+      if (!target || target.offsetHeight === 0) return;
+      setSlider({
+        top: target.offsetTop,
+        height: target.offsetHeight,
+        visible: true,
+        animate: false,
+        ready: true,
+      });
+    });
+    observer.observe(navEl);
+    return () => observer.disconnect();
+  }, [activeIndex]);
+
+  return (
+    <nav ref={navRef} aria-label="Navigasi Workspace DTO" className="relative space-y-1 shrink-0">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 right-0 top-0 rounded-xl bg-[var(--sb-active-bg)] shadow-sm motion-reduce:!transition-none"
+        style={{
+          transform: `translate3d(0, ${slider.top}px, 0)`,
+          height: `${slider.height}px`,
+          opacity: slider.visible ? 1 : 0,
+          transition: slider.animate
+            ? "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), height 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease"
+            : "none",
+        }}
+      />
+      {NAV_ITEMS.map((item, idx) => {
+        const active = idx === activeIndex;
+        const Icon = item.icon;
+        return (
+          <Link
+            key={item.href}
+            ref={(el) => {
+              itemRefs.current[idx] = el;
+            }}
+            href={item.href}
+            onClick={onNavigate}
+            className={`relative z-10 flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
+              active
+                ? `text-[var(--sb-active-text)] font-semibold ${
+                    !slider.ready ? "bg-[var(--sb-active-bg)] shadow-sm" : ""
+                  }`
+                : "text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+            }`}
+          >
+            <Icon className="w-4 h-4 shrink-0" />
+            <span className="flex-1 truncate">{item.label}</span>
+            {item.href === "/dto/verifikasi" && verifyCount > 0 && (
+              <span
+                aria-label={`${verifyCount} menunggu verifikasi`}
+                className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold leading-none bg-[var(--cta-verif-bg)] text-white shrink-0"
+              >
+                {verifyCount}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 function getRequestTypeIcon(t: TicketSummary) {
   switch (t.form_type) {
@@ -209,37 +408,11 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
           </button>
         </div>
 
-        <nav aria-label="Navigasi Workspace DTO" className="space-y-1 shrink-0">
-          {NAV_ITEMS.map((item) => {
-            const active = item.exact
-              ? pathname === item.href
-              : pathname.startsWith(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] font-semibold shadow-sm"
-                    : "text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.href === "/dto/verifikasi" && verifyCount > 0 && (
-                  <span
-                    aria-label={`${verifyCount} menunggu verifikasi`}
-                    className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold leading-none bg-[var(--cta-verif-bg)] text-white shrink-0"
-                  >
-                    {verifyCount}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
+        <SidebarNav
+          pathname={pathname}
+          verifyCount={verifyCount}
+          onNavigate={() => setMobileOpen(false)}
+        />
 
         {/* Pintasan Request dengan kotak search real-time */}
         <div className="flex flex-col flex-1 min-h-0 gap-2.5">

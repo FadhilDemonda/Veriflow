@@ -32,6 +32,8 @@ import {
   PRIORITY_OPTIONS,
   REQUESTER_ROLE_OPTIONS,
   REQUEST_FORM_TYPES,
+  getDefaultNeededDate,
+  getPriorityHint,
   type DataColumnRow,
   type DashboardScopeRow,
   type FormFieldRow,
@@ -63,28 +65,6 @@ const WIZARD_STEPS: Array<{ step: WizardStep; title: string; subtitle: string }>
   { step: 2, title: "Kebutuhan Umum", subtitle: "Judul & prioritas" },
   { step: 3, title: "Rincian & Kirim", subtitle: "Detail & konfirmasi" },
 ];
-
-function getDefaultNeededDate(priority: string): string {
-  const normalized = priority.trim().toLowerCase();
-  const offsetDays = normalized.includes("tinggi")
-    ? 0
-    : normalized.includes("rendah")
-    ? 5
-    : 2;
-  const target = new Date();
-  target.setDate(target.getDate() + offsetDays);
-  const year = target.getFullYear();
-  const month = String(target.getMonth() + 1).padStart(2, "0");
-  const day = String(target.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function getPriorityHint(priority: string): string {
-  if (priority === "Tinggi") return "Butuh hari ini";
-  if (priority === "Sedang") return "Maks. 2 hari kerja";
-  if (priority === "Rendah") return "Maks. 5 hari kerja";
-  return "";
-}
 
 function getFormTypeVisual(ft?: MasterFormTypeOption) {
   switch (ft?.value) {
@@ -557,7 +537,7 @@ export default function PublicRequestFormPage() {
       requester_role: requesterRole.trim(),
       goal: goal.trim(),
       priority,
-      priority_reason: priorityReason.trim(),
+      priority_reason: priority === "Tinggi" ? priorityReason.trim() : "",
       needed_date: neededDate || getDefaultNeededDate(priority),
       attachment_url: attachmentUrl.trim(),
       attachment_name: attachmentName.trim(),
@@ -1144,6 +1124,7 @@ export default function PublicRequestFormPage() {
                             onClick={() => {
                               setPriority(p);
                               setNeededDate(getDefaultNeededDate(p));
+                              if (p !== "Tinggi") setPriorityReason("");
                               clearFieldError("priority");
                               clearFieldError("needed_date");
                             }}

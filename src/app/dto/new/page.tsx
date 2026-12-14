@@ -15,6 +15,8 @@ import {
   PRIORITY_OPTIONS,
   REQUESTER_ROLE_OPTIONS,
   REQUEST_FORM_TYPES,
+  getDefaultNeededDate,
+  getPriorityHint,
   type DataColumnRow,
   type DashboardScopeRow,
   type FormFieldRow,
@@ -56,7 +58,6 @@ export default function DtoNewTaskPage() {
   // 2. Kebutuhan Umum (opsional)
   const [title, setTitle] = useState("");
   const [goal, setGoal] = useState("");
-  const [endUser, setEndUser] = useState("");
   const [priority, setPriority] = useState("");
   const [priorityReason, setPriorityReason] = useState("");
   const [neededDate, setNeededDate] = useState("");
@@ -175,9 +176,10 @@ export default function DtoNewTaskPage() {
     if (taskCategory) payload.task_category = taskCategory;
     if (requesterRole.trim()) payload.requester_role = requesterRole.trim();
     if (goal.trim()) payload.goal = goal.trim();
-    if (endUser.trim()) payload.end_user = endUser.trim();
     if (priority.trim()) payload.priority = priority.trim();
-    if (priorityReason.trim()) payload.priority_reason = priorityReason.trim();
+    if (priority === "Tinggi" && priorityReason.trim()) {
+      payload.priority_reason = priorityReason.trim();
+    }
     if (neededDate.trim()) payload.needed_date = neededDate.trim();
     if (attachmentUrl.trim()) payload.attachment_url = attachmentUrl.trim();
     if (attachmentName.trim()) payload.attachment_name = attachmentName.trim();
@@ -482,22 +484,7 @@ export default function DtoNewTaskPage() {
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)]"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label
-                  htmlFor="nt-end-user"
-                  className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
-                >
-                  Pengguna Akhir
-                </label>
-                <input
-                  id="nt-end-user"
-                  value={endUser}
-                  onChange={(e) => setEndUser(e.target.value)}
-                  placeholder="Contoh: Kepala Unit, Dokter, Manajemen"
-                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)]"
-                />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label
                   htmlFor="nt-priority"
@@ -509,11 +496,18 @@ export default function DtoNewTaskPage() {
                   id="nt-priority"
                   size="md"
                   value={priority}
-                  onChange={setPriority}
+                  onChange={(val) => {
+                    setPriority(val);
+                    if (val) setNeededDate(getDefaultNeededDate(val));
+                    if (val !== "Tinggi") setPriorityReason("");
+                  }}
                   placeholder="Pilih prioritas..."
                   options={[
                     { value: "", label: "— Kosong —" },
-                    ...fieldOptions.priority.map((p) => ({ value: p, label: p })),
+                    ...fieldOptions.priority.map((p) => {
+                      const hint = getPriorityHint(p);
+                      return { value: p, label: `${p}${hint ? ` — ${hint}` : ""}` };
+                    }),
                   ]}
                 />
               </div>
@@ -533,22 +527,24 @@ export default function DtoNewTaskPage() {
                 />
               </div>
             </div>
-            <div>
-              <label
-                htmlFor="nt-priority-reason"
-                className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
-              >
-                Alasan Prioritas
-              </label>
-              <textarea
-                id="nt-priority-reason"
-                rows={2}
-                value={priorityReason}
-                onChange={(e) => setPriorityReason(e.target.value)}
-                placeholder="Mis. dibutuhkan untuk rapat evaluasi bulanan / akreditasi..."
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)]"
-              />
-            </div>
+            {priority === "Tinggi" && (
+              <div>
+                <label
+                  htmlFor="nt-priority-reason"
+                  className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
+                >
+                  Alasan butuh hari ini <span className="font-normal">(opsional)</span>
+                </label>
+                <input
+                  id="nt-priority-reason"
+                  type="text"
+                  value={priorityReason}
+                  onChange={(e) => setPriorityReason(e.target.value)}
+                  placeholder="Mis. dibutuhkan untuk rapat direksi / audit akreditasi..."
+                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)]"
+                />
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
                 Lampiran Contoh (foto, Excel, format lama)

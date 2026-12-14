@@ -3,9 +3,11 @@ import { getCurrentMonthKey, getCurrentMonthRange, isTicketInDateRange, isTicket
 import {
   DEFAULT_UAT_CRITERIA_BY_FORM_TYPE,
   DEFAULT_WORK_TASKS_BY_FORM_TYPE,
+  getDefaultNeededDate,
   getDefaultUatCriteriaForFormType,
   getDefaultWorkTasksForFormType,
   getFormPayloadLabel,
+  getPriorityHint,
 } from "../form-templates";
 
 describe("date-filter", () => {
@@ -105,5 +107,22 @@ describe("getDefaultWorkTasksForFormType", () => {
     expect(getDefaultWorkTasksForFormType("Permintaan Dashboard")).not.toContain("Extra task");
     expect(getDefaultWorkTasksForFormType("")).toEqual([]);
     expect(getDefaultWorkTasksForFormType(undefined)).toEqual([]);
+  });
+});
+
+describe("priority helpers", () => {
+  it("computes default needed_date offsets for Tinggi, Sedang, Rendah", () => {
+    const base = new Date(2026, 11, 14);
+    expect(getDefaultNeededDate("Tinggi", base)).toBe("2026-12-14");
+    expect(getDefaultNeededDate("Sedang", base)).toBe("2026-12-16");
+    expect(getDefaultNeededDate("Rendah", base)).toBe("2026-12-19");
+    expect(getDefaultNeededDate("", base)).toBe("2026-12-16");
+  });
+
+  it("returns priority hints for known values", () => {
+    expect(getPriorityHint("Tinggi")).toBe("Butuh hari ini");
+    expect(getPriorityHint("Sedang")).toBe("Maks. 2 hari kerja");
+    expect(getPriorityHint("Rendah")).toBe("Maks. 5 hari kerja");
+    expect(getPriorityHint("Lainnya")).toBe("");
   });
 });

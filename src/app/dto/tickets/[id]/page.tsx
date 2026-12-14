@@ -1040,6 +1040,8 @@ export default function DtoTicketDetailPage() {
                 "dashboard_rows",
                 "form_fields",
                 "data_columns",
+                "task_category",
+                "end_user",
               ]);
 
               const supportingEntries = Object.entries(payload).filter(
@@ -1134,7 +1136,15 @@ export default function DtoTicketDetailPage() {
 
                   {/* Bagian Tengah: Strip Metadata dengan Pemisah Vertikal */}
                   {supportingEntries.length > 0 && (
-                    <div className="bg-[var(--bg-surface-2)] border-b border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
+                    <div
+                      className={`bg-[var(--bg-surface-2)] border-b border-[var(--border-subtle)] grid divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)] ${
+                        supportingEntries.length === 1
+                          ? "grid-cols-1"
+                          : supportingEntries.length === 2
+                          ? "grid-cols-1 sm:grid-cols-2"
+                          : "grid-cols-1 sm:grid-cols-3"
+                      }`}
+                    >
                       {supportingEntries.map(([k, v]) => (
                         <div key={k} className="px-5 py-3.5 space-y-0.5">
                           <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-subtle)]">

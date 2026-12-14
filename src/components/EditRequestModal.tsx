@@ -13,6 +13,8 @@ import {
   PRIORITY_OPTIONS,
   REQUESTER_ROLE_OPTIONS,
   REQUEST_FORM_TYPES,
+  getDefaultNeededDate,
+  getPriorityHint,
   type DataColumnRow,
   type DashboardScopeRow,
   type FormFieldRow,
@@ -52,7 +54,6 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
 
   const [title, setTitle] = useState("");
   const [goal, setGoal] = useState("");
-  const [endUser, setEndUser] = useState("");
   const [priority, setPriority] = useState("");
   const [priorityReason, setPriorityReason] = useState("");
   const [neededDate, setNeededDate] = useState("");
@@ -128,7 +129,6 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
 
     setTitle(ticket.title || "");
     setGoal(typeof p.goal === "string" ? p.goal : "");
-    setEndUser(typeof p.end_user === "string" ? p.end_user : "");
     setPriority(typeof p.priority === "string" ? p.priority : "");
     setPriorityReason(typeof p.priority_reason === "string" ? p.priority_reason : "");
     setNeededDate(typeof p.needed_date === "string" ? p.needed_date : "");
@@ -204,9 +204,11 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
     setError("");
 
     const payload: Record<string, unknown> = {};
+    if (ticket.form_payload?.task_category) {
+      payload.task_category = ticket.form_payload.task_category;
+    }
     if (requesterRole.trim()) payload.requester_role = requesterRole.trim();
     if (goal.trim()) payload.goal = goal.trim();
-    if (endUser.trim()) payload.end_user = endUser.trim();
     if (priority.trim()) payload.priority = priority.trim();
     if (priorityReason.trim()) payload.priority_reason = priorityReason.trim();
     if (neededDate.trim()) payload.needed_date = neededDate.trim();
@@ -421,18 +423,7 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
                 className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="er-end-user" className="block text-xs text-[var(--text-muted)] mb-1">
-                  Pengguna Akhir
-                </label>
-                <input
-                  id="er-end-user"
-                  value={endUser}
-                  onChange={(e) => setEndUser(e.target.value)}
-                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-                />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="er-priority" className="block text-xs text-[var(--text-muted)] mb-1">
                   Prioritas
@@ -440,11 +431,17 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
                 <ModernSelect
                   id="er-priority"
                   value={priority}
-                  onChange={setPriority}
+                  onChange={(val) => {
+                    setPriority(val);
+                    if (val) setNeededDate(getDefaultNeededDate(val));
+                  }}
                   placeholder="Pilih prioritas..."
                   options={[
                     { value: "", label: "— Kosong —" },
-                    ...fieldOptions.priority.map((p) => ({ value: p, label: p })),
+                    ...fieldOptions.priority.map((p) => {
+                      const hint = getPriorityHint(p);
+                      return { value: p, label: `${p}${hint ? ` — ${hint}` : ""}` };
+                    }),
                   ]}
                 />
               </div>
@@ -461,18 +458,21 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
                 />
               </div>
             </div>
-            <div>
-              <label htmlFor="er-priority-reason" className="block text-xs text-[var(--text-muted)] mb-1">
-                Alasan Prioritas
-              </label>
-              <textarea
-                id="er-priority-reason"
-                rows={2}
-                value={priorityReason}
-                onChange={(e) => setPriorityReason(e.target.value)}
-                className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
-              />
-            </div>
+            {(priority === "Tinggi" || priorityReason.trim().length > 0) && (
+              <div>
+                <label htmlFor="er-priority-reason" className="block text-xs text-[var(--text-muted)] mb-1">
+                  Alasan butuh hari ini <span className="font-normal">(opsional)</span>
+                </label>
+                <input
+                  id="er-priority-reason"
+                  type="text"
+                  value={priorityReason}
+                  onChange={(e) => setPriorityReason(e.target.value)}
+                  placeholder="Mis. dibutuhkan untuk rapat direksi / audit akreditasi..."
+                  className="w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
+                />
+              </div>
+            )}
             <div>
               <label className="block text-xs text-[var(--text-muted)] mb-1">
                 Lampiran Contoh

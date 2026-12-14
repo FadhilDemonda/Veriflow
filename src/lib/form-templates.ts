@@ -127,6 +127,34 @@ export const DEFAULT_RECAP_MASTER = {
 
 export const PRIORITY_OPTIONS = ["Tinggi", "Sedang", "Rendah"] as const;
 
+/**
+ * Returns default YYYY-MM-DD target date based on priority level.
+ */
+export function getDefaultNeededDate(priority: string, baseDate = new Date()): string {
+  const normalized = priority.trim().toLowerCase();
+  const offsetDays = normalized.includes("tinggi")
+    ? 0
+    : normalized.includes("rendah")
+    ? 5
+    : 2;
+  const target = new Date(baseDate.getTime());
+  target.setDate(target.getDate() + offsetDays);
+  const year = target.getFullYear();
+  const month = String(target.getMonth() + 1).padStart(2, "0");
+  const day = String(target.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Returns human-readable SLA hint for each priority option.
+ */
+export function getPriorityHint(priority: string): string {
+  if (priority === "Tinggi") return "Butuh hari ini";
+  if (priority === "Sedang") return "Maks. 2 hari kerja";
+  if (priority === "Rendah") return "Maks. 5 hari kerja";
+  return "";
+}
+
 export const REQUESTER_ROLE_OPTIONS = [
   "Staf",
   "Koordinator",
@@ -297,13 +325,11 @@ export function summarizeFormPayload(
   payload: Record<string, unknown>
 ): string {
   const goal = String(payload.goal ?? "").trim();
-  const endUser = String(payload.end_user ?? "").trim();
   const priority = String(payload.priority ?? "").trim();
   const neededDate = String(payload.needed_date ?? "").trim();
 
   const parts: string[] = [];
   if (goal) parts.push(goal);
-  if (endUser) parts.push(`Pengguna: ${endUser}`);
   if (priority) parts.push(`Prioritas: ${priority}`);
   if (neededDate) parts.push(`Dibutuhkan: ${neededDate}`);
 
