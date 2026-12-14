@@ -4,8 +4,6 @@ import { RuangDtoLogo } from "@/components/RuangDtoLogo";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
-  ArrowRight,
   BarChart3,
   Check,
   ClipboardList,
@@ -58,13 +56,17 @@ interface SavedRequesterIdentity {
   requester_wa?: string;
 }
 
-type WizardStep = 1 | 2 | 3;
-
-const WIZARD_STEPS: Array<{ step: WizardStep; title: string; subtitle: string }> = [
-  { step: 1, title: "Jenis & Identitas", subtitle: "Pilih kebutuhan" },
-  { step: 2, title: "Kebutuhan Umum", subtitle: "Judul & prioritas" },
-  { step: 3, title: "Rincian & Kirim", subtitle: "Detail & konfirmasi" },
-];
+const DETAIL_ERROR_KEYS = [
+  "dashboard_rows",
+  "dashboard_access",
+  "form_fields",
+  "form_outputs",
+  "data_date_start",
+  "data_date_end",
+  "data_columns",
+  "data_filter_criteria",
+  "detail_notes",
+] as const;
 
 function getFormTypeVisual(ft?: MasterFormTypeOption) {
   switch (ft?.value) {
@@ -75,10 +77,6 @@ function getFormTypeVisual(ft?: MasterFormTypeOption) {
           "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)] border-[var(--st-prog-border)]",
         activeBadge:
           "bg-[var(--st-prog-dot)] text-white border-[var(--st-prog-dot)] shadow-sm",
-        tlDot: "bg-[var(--st-prog-dot)]",
-        tlRing: "ring-[var(--st-prog-bg)]",
-        tlTrack: "bg-[var(--st-prog-border)]",
-        tlText: "text-[var(--st-prog-text)]",
       };
     case "Permintaan Data":
       return {
@@ -87,10 +85,6 @@ function getFormTypeVisual(ft?: MasterFormTypeOption) {
           "bg-[var(--st-done-bg)] text-[var(--st-done-text)] border-[var(--st-done-border)]",
         activeBadge:
           "bg-[var(--st-done-dot)] text-white border-[var(--st-done-dot)] shadow-sm",
-        tlDot: "bg-[var(--st-done-dot)]",
-        tlRing: "ring-[var(--st-done-bg)]",
-        tlTrack: "bg-[var(--st-done-border)]",
-        tlText: "text-[var(--st-done-text)]",
       };
     case "Permintaan Form":
       return {
@@ -99,10 +93,6 @@ function getFormTypeVisual(ft?: MasterFormTypeOption) {
           "bg-[var(--sec-violet-soft)] text-[var(--sec-violet-text)] border-[var(--sec-violet-border)]",
         activeBadge:
           "bg-[var(--sec-violet-solid)] text-white border-[var(--sec-violet-solid)] shadow-sm",
-        tlDot: "bg-[var(--sec-violet-solid)]",
-        tlRing: "ring-[var(--sec-violet-soft)]",
-        tlTrack: "bg-[var(--sec-violet-border)]",
-        tlText: "text-[var(--sec-violet-text)]",
       };
     case "Alur":
       return {
@@ -111,10 +101,6 @@ function getFormTypeVisual(ft?: MasterFormTypeOption) {
           "bg-[var(--st-uat-bg)] text-[var(--st-uat-text)] border-[var(--st-uat-border)]",
         activeBadge:
           "bg-[var(--st-uat-dot)] text-white border-[var(--st-uat-dot)] shadow-sm",
-        tlDot: "bg-[var(--st-uat-dot)]",
-        tlRing: "ring-[var(--st-uat-bg)]",
-        tlTrack: "bg-[var(--st-uat-border)]",
-        tlText: "text-[var(--st-uat-text)]",
       };
     default:
       return {
@@ -123,10 +109,6 @@ function getFormTypeVisual(ft?: MasterFormTypeOption) {
           "bg-[var(--bg-surface)] text-[var(--accent-bright)] border-[var(--border-subtle)]",
         activeBadge:
           "bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] shadow-sm",
-        tlDot: "bg-[var(--accent-bright)]",
-        tlRing: "ring-[var(--bg-surface-3)]",
-        tlTrack: "bg-[var(--border-strong)]",
-        tlText: "text-[var(--accent-bright)]",
       };
   }
 }
@@ -152,7 +134,6 @@ export default function PublicRequestFormPage() {
     output_format: [...DATA_FORMAT_OPTIONS] as string[],
   });
 
-  const [step, setStep] = useState<WizardStep>(1);
   const [editingIdentity, setEditingIdentity] = useState(true);
   const [formType, setFormType] = useState<RequestFormType | string>("");
 
@@ -322,7 +303,6 @@ export default function PublicRequestFormPage() {
     requesterWa.trim().length >= 4;
 
   function resetRequestDetails() {
-    setStep(1);
     setFormType("");
     setTitle("");
     setGoal("");
@@ -404,38 +384,33 @@ export default function PublicRequestFormPage() {
     );
   }
 
-  function getStepErrors(targetStep: WizardStep): Record<string, string> {
+  function validateAll(): Record<string, string> {
     const errors: Record<string, string> = {};
-    if (targetStep === 1) {
-      if (!formType) {
-        errors.form_type = "Pilih jenis permintaan terlebih dahulu.";
-      }
-      if (requesterName.trim().length < 2) {
-        errors.requester_name = "Nama pemohon wajib diisi (min. 2 karakter).";
-      }
-      if (!requesterRole.trim()) {
-        errors.requester_role = "Pilih jabatan pemohon terlebih dahulu.";
-      }
-      if (!unit.trim()) {
-        errors.unit = "Pilih unit / instalasi terlebih dahulu.";
-      }
-      if (requesterWa.trim().length < 4) {
-        errors.requester_wa = "No. WA / ext wajib diisi (min. 4 karakter).";
-      }
-      return errors;
+
+    if (!formType) {
+      errors.form_type = "Pilih jenis permintaan terlebih dahulu.";
+    }
+    if (requesterName.trim().length < 2) {
+      errors.requester_name = "Nama pemohon wajib diisi (min. 2 karakter).";
+    }
+    if (!requesterRole.trim()) {
+      errors.requester_role = "Pilih jabatan pemohon terlebih dahulu.";
+    }
+    if (!unit.trim()) {
+      errors.unit = "Pilih unit / instalasi terlebih dahulu.";
+    }
+    if (requesterWa.trim().length < 4) {
+      errors.requester_wa = "No. WA / ext wajib diisi (min. 4 karakter).";
     }
 
-    if (targetStep === 2) {
-      if (title.trim().length < 3) {
-        errors.title = "Judul permintaan wajib diisi (min. 3 karakter).";
-      }
-      if (!goal.trim()) {
-        errors.goal = "Tujuan / keputusan wajib diisi.";
-      }
-      if (!priority.trim()) {
-        errors.priority = "Pilih prioritas terlebih dahulu.";
-      }
-      return errors;
+    if (title.trim().length < 3) {
+      errors.title = "Judul permintaan wajib diisi (min. 3 karakter).";
+    }
+    if (!goal.trim()) {
+      errors.goal = "Tujuan / keputusan wajib diisi.";
+    }
+    if (!priority.trim()) {
+      errors.priority = "Pilih prioritas terlebih dahulu.";
     }
 
     if (formType === "Permintaan Dashboard") {
@@ -480,56 +455,20 @@ export default function PublicRequestFormPage() {
     return errors;
   }
 
-  function goToStep(target: WizardStep) {
-    setError("");
-    if (target > step) {
-      for (let s = step; s < target; s++) {
-        const errs = getStepErrors(s as WizardStep);
-        const keys = Object.keys(errs);
-        if (keys.length > 0) {
-          if (
-            s === 1 &&
-            (errs.requester_name || errs.requester_role || errs.unit || errs.requester_wa)
-          ) {
-            setEditingIdentity(true);
-          }
-          setStep(s as WizardStep);
-          setFieldErrors(errs);
-          setError("Masih ada kolom wajib yang belum diisi pada langkah ini.");
-          focusField(keys[0]);
-          return;
-        }
-      }
-    }
-    setFieldErrors({});
-    setStep(target);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (step < 3) {
-      goToStep((step + 1) as WizardStep);
-      return;
-    }
-
     setError("");
-    for (const s of [1, 2, 3] as WizardStep[]) {
-      const errs = getStepErrors(s);
-      const keys = Object.keys(errs);
-      if (keys.length > 0) {
-        if (
-          s === 1 &&
-          (errs.requester_name || errs.requester_role || errs.unit || errs.requester_wa)
-        ) {
-          setEditingIdentity(true);
-        }
-        setStep(s);
-        setFieldErrors(errs);
-        setError("Masih ada kolom wajib yang belum diisi. Silakan lengkapi kolom yang ditandai.");
-        focusField(keys[0]);
-        return;
+
+    const errs = validateAll();
+    const keys = Object.keys(errs);
+    if (keys.length > 0) {
+      if (errs.requester_name || errs.requester_role || errs.unit || errs.requester_wa) {
+        setEditingIdentity(true);
       }
+      setFieldErrors(errs);
+      setError("Masih ada kolom wajib yang belum diisi. Silakan lengkapi kolom yang ditandai.");
+      focusField(keys[0]);
+      return;
     }
     setFieldErrors({});
 
@@ -619,7 +558,6 @@ export default function PublicRequestFormPage() {
   }
 
   const activeTemplate = formTypes.find((t) => t.value === formType);
-  const activeVisual = getFormTypeVisual(activeTemplate);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -722,52 +660,14 @@ export default function PublicRequestFormPage() {
           </section>
         ) : (
           <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 sm:p-8 space-y-6 shadow-sm">
-            {/* Timeline 3 Langkah (non-button) */}
-            <ol aria-label="Tahapan pengajuan" className="flex items-start justify-between px-2 pt-1">
-              {WIZARD_STEPS.map((item, idx) => {
-                const isActive = step === item.step;
-                const isDone = step > item.step;
-                const isLast = idx === WIZARD_STEPS.length - 1;
-                return (
-                  <li
-                    key={item.step}
-                    aria-current={isActive ? "step" : undefined}
-                    className={`flex items-start ${isLast ? "" : "flex-1"}`}
-                  >
-                    <div className="flex flex-col items-center text-center gap-1.5 shrink-0">
-                      <span
-                        className={`w-3.5 h-3.5 rounded-full transition-all ${
-                          isActive
-                            ? `${activeVisual.tlDot} ring-4 ${activeVisual.tlRing}`
-                            : isDone
-                              ? activeVisual.tlDot
-                              : activeVisual.tlTrack
-                        }`}
-                      />
-                      <span
-                        className={`text-xs leading-tight whitespace-nowrap ${
-                          isActive
-                            ? `font-bold ${activeVisual.tlText}`
-                            : isDone
-                              ? "font-semibold text-[var(--text-main)]"
-                              : "font-medium text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {item.title}
-                      </span>
-                    </div>
-                    {!isLast && (
-                      <span
-                        aria-hidden="true"
-                        className={`h-[2px] flex-1 mx-3 mt-[6px] rounded-full transition-colors ${
-                          isDone ? activeVisual.tlDot : activeVisual.tlTrack
-                        }`}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-main)]">
+                Form Permintaan Unit ke Tim DTO
+              </h1>
+              <p className="text-sm text-[var(--text-muted)] mt-1">
+                Pilih jenis permintaan dan lengkapi identitas pemohon untuk memulai.
+              </p>
+            </div>
 
             {error && (
               <div
@@ -778,18 +678,17 @@ export default function PublicRequestFormPage() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} noValidate className="space-y-6">
-              {/* LANGKAH 1: Jenis Permintaan & Identitas */}
-              {step === 1 && (
-                <div className="space-y-6">
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-main)]">
-                      Form Permintaan Unit ke Tim DTO
-                    </h1>
-                    <p className="text-sm text-[var(--text-muted)] mt-1">
-                      Pilih jenis permintaan dan lengkapi identitas pemohon untuk memulai.
-                    </p>
-                  </div>
+            <form onSubmit={handleSubmit} noValidate className="space-y-8">
+              {/* BAGIAN 1: Jenis Permintaan & Identitas */}
+              <div className="space-y-6">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                  <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
+                    Jenis Permintaan &amp; Identitas
+                  </h2>
+                </div>
 
                   {/* Jenis Permintaan — Kartu Visual */}
                   <div className="space-y-2.5">
@@ -812,7 +711,14 @@ export default function PublicRequestFormPage() {
                             aria-pressed={selected}
                             onClick={() => {
                               setFormType(ft.value);
-                              clearFieldError("form_type");
+                              setFieldErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.form_type;
+                                for (const key of DETAIL_ERROR_KEYS) {
+                                  delete next[key];
+                                }
+                                return next;
+                              });
                               setError("");
                             }}
                             className={`flex items-start gap-3 p-3.5 rounded-xl border text-left transition ${
@@ -1017,32 +923,31 @@ export default function PublicRequestFormPage() {
                     )}
                   </fieldset>
 
-                  <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                    <span className="text-xs text-[var(--text-muted)]">Langkah 1 dari 3</span>
-                    <button
-                      type="button"
-                      onClick={() => goToStep(2)}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-semibold hover:brightness-110 transition"
-                    >
-                      Lanjut
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
                 </div>
-              )}
 
-              {/* LANGKAH 2: Kebutuhan Umum */}
-              {step === 2 && (
-                <div className="space-y-5">
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-main)]">
-                      Kebutuhan Umum
-                    </h1>
-                    <p className="text-sm text-[var(--text-muted)] mt-1">
-                      {activeTemplate?.label || formType} — jelaskan inti kebutuhan, prioritas, dan
-                      tenggatnya.
-                    </p>
-                  </div>
+              {/* BAGIAN 2 & 3: Progressive disclosure setelah memilih Jenis Permintaan */}
+              {!formType ? (
+                <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-4 py-5 text-center text-sm text-[var(--text-muted)]">
+                  Pilih jenis permintaan di atas untuk menampilkan kolom kebutuhan umum dan rincian.
+                </div>
+              ) : (
+                <>
+                  {/* BAGIAN 2: Kebutuhan Umum */}
+                  <div className="pt-6 border-t border-[var(--border-subtle)] space-y-5">
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
+                          2
+                        </span>
+                        <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
+                          Kebutuhan Umum
+                        </h2>
+                      </div>
+                      <p className="text-sm text-[var(--text-muted)] mt-1">
+                        {activeTemplate?.label || formType} — jelaskan inti kebutuhan, prioritas,
+                        dan tenggatnya.
+                      </p>
+                    </div>
 
                   <div>
                     <label
@@ -1205,62 +1110,23 @@ export default function PublicRequestFormPage() {
                     )}
                   </div>
 
-                  <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => goToStep(1)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-sm font-semibold text-[var(--text-main)] hover:border-[var(--accent)] transition"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                      Kembali
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => goToStep(3)}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-semibold hover:brightness-110 transition"
-                    >
-                      Lanjut ke Rincian
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* LANGKAH 3: Rincian Dinamis & Kirim */}
-              {step === 3 && (
-                <div className="space-y-5">
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-main)]">
-                      Rincian {formType || "Permintaan"}
-                    </h1>
-                    <p className="text-sm text-[var(--text-muted)] mt-1">
-                      Lengkapi rincian teknis sesuai template, lalu kirim permintaan.
-                    </p>
                   </div>
 
-                  {/* Ringkasan Pilihan */}
-                  <div className="rounded-xl bg-[var(--bg-surface-3)] border border-[var(--border-subtle)] p-3.5 space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-main)]">
-                        {formType}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-main)]">
-                        {unit}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-main)]">
-                        Prioritas: {priority}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono font-semibold text-[var(--text-main)]">
-                        Target: {neededDate || "-"}
-                      </span>
+                  {/* BAGIAN 3: Rincian Dinamis & Kirim */}
+                  <div className="pt-6 border-t border-[var(--border-subtle)] space-y-5">
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
+                          3
+                        </span>
+                        <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
+                          Rincian {formType}
+                        </h2>
+                      </div>
+                      <p className="text-sm text-[var(--text-muted)] mt-1">
+                        Lengkapi rincian teknis sesuai template, lalu kirim permintaan.
+                      </p>
                     </div>
-                    <p className="text-sm font-bold text-[var(--text-main)]">
-                      {title}{" "}
-                      <span className="font-normal text-[var(--text-muted)]">
-                        — {requesterName} ({requesterRole})
-                      </span>
-                    </p>
-                  </div>
 
                   {formType === "Permintaan Dashboard" && (
                     <div className="space-y-4">
@@ -1807,25 +1673,18 @@ export default function PublicRequestFormPage() {
                     )}
                   </div>
 
-                  <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => goToStep(2)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-sm font-semibold text-[var(--text-main)] hover:border-[var(--accent)] transition"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                      Kembali
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-semibold hover:brightness-110 disabled:opacity-50 transition"
-                    >
-                      <Send className="w-4 h-4" />
-                      {submitting ? "Mengirim..." : "Kirim Permintaan"}
-                    </button>
+                    <div className="pt-4 border-t border-[var(--border-subtle)] flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-semibold hover:brightness-110 disabled:opacity-50 transition"
+                      >
+                        <Send className="w-4 h-4" />
+                        {submitting ? "Mengirim..." : "Kirim Permintaan"}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </form>
           </section>
