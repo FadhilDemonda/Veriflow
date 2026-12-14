@@ -702,6 +702,7 @@ export default function PublicRequestFormPage() {
                       {formTypes.map((ft) => {
                         const { Icon, idleBadge, activeBadge } = getFormTypeVisual(ft);
                         const selected = formType === ft.value;
+                        const dimmed = Boolean(formType) && !selected;
                         return (
                           <button
                             key={ft.value}
@@ -719,28 +720,35 @@ export default function PublicRequestFormPage() {
                               });
                               setError("");
                             }}
-                            className={`flex items-start gap-3 p-3.5 rounded-xl border text-left transition ${
+                            className={`group flex items-center gap-3 p-3 rounded-xl border text-left transition ${
                               selected
                                 ? "border-[var(--accent)] bg-[var(--bg-surface-3)] ring-1 ring-[var(--accent)] shadow-sm"
-                                : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] hover:border-[var(--accent-bright)]"
+                                : dimmed
+                                  ? "border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 opacity-55 hover:opacity-100 hover:bg-[var(--bg-surface-2)] hover:border-[var(--accent-bright)]"
+                                  : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] hover:border-[var(--accent-bright)]"
                             }`}
                           >
                             <span
                               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
-                                selected ? activeBadge : idleBadge
+                                selected
+                                  ? activeBadge
+                                  : dimmed
+                                    ? "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] group-hover:text-[var(--text-main)]"
+                                    : idleBadge
                               }`}
                             >
                               <Icon className="w-5 h-5" strokeWidth={2.1} />
                             </span>
                             <span className="min-w-0">
-                              <span className="block text-sm font-bold text-[var(--text-main)] leading-snug">
+                              <span
+                                className={`block text-sm font-bold leading-snug transition-colors ${
+                                  dimmed
+                                    ? "text-[var(--text-muted)] group-hover:text-[var(--text-main)]"
+                                    : "text-[var(--text-main)]"
+                                }`}
+                              >
                                 {ft.label}
                               </span>
-                              {ft.subtitle && (
-                                <span className="block text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                                  {ft.subtitle}
-                                </span>
-                              )}
                             </span>
                           </button>
                         );
