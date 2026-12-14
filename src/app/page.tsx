@@ -557,8 +557,6 @@ export default function PublicRequestFormPage() {
     }
   }
 
-  const activeTemplate = formTypes.find((t) => t.value === formType);
-
   return (
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-[var(--sb-border)] bg-[var(--bg-sidebar)]">
@@ -927,26 +925,20 @@ export default function PublicRequestFormPage() {
 
               {/* BAGIAN 2 & 3: Progressive disclosure setelah memilih Jenis Permintaan */}
               {!formType ? (
-                <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-4 py-5 text-center text-sm text-[var(--text-muted)]">
+                <div className="rounded-xl border border-dashed border-[var(--st-rev-border)] bg-[var(--st-rev-bg)] px-4 py-4 text-center text-sm font-medium text-[var(--st-rev-text)]">
                   Pilih jenis permintaan di atas untuk menampilkan kolom kebutuhan umum dan rincian.
                 </div>
               ) : (
                 <>
                   {/* BAGIAN 2: Kebutuhan Umum */}
                   <div className="pt-6 border-t border-[var(--border-subtle)] space-y-5">
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
-                          2
-                        </span>
-                        <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
-                          Kebutuhan Umum
-                        </h2>
-                      </div>
-                      <p className="text-sm text-[var(--text-muted)] mt-1">
-                        {activeTemplate?.label || formType} — jelaskan inti kebutuhan, prioritas,
-                        dan tenggatnya.
-                      </p>
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
+                        2
+                      </span>
+                      <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
+                        Kebutuhan Umum
+                      </h2>
                     </div>
 
                   <div>
@@ -1114,18 +1106,13 @@ export default function PublicRequestFormPage() {
 
                   {/* BAGIAN 3: Rincian Dinamis & Kirim */}
                   <div className="pt-6 border-t border-[var(--border-subtle)] space-y-5">
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
-                          3
-                        </span>
-                        <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
-                          Rincian {formType}
-                        </h2>
-                      </div>
-                      <p className="text-sm text-[var(--text-muted)] mt-1">
-                        Lengkapi rincian teknis sesuai template, lalu kirim permintaan.
-                      </p>
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-bold flex items-center justify-center shrink-0">
+                        3
+                      </span>
+                      <h2 className="text-base sm:text-lg font-bold text-[var(--text-main)]">
+                        Rincian {formType}
+                      </h2>
                     </div>
 
                   {formType === "Permintaan Dashboard" && (

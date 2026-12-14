@@ -116,9 +116,6 @@ export default function DtoVerifikasiPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Verifikasi &amp; Backlog</h1>
-            <p className="text-sm text-[var(--text-muted)] mt-0.5">
-              Tinjau request masuk, tentukan PIC &amp; kategori untuk dikerjakan, atau kelola backlog ditunda dan ditolak.
-            </p>
           </div>
 
           <div className="flex items-center gap-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl px-2.5 py-1">

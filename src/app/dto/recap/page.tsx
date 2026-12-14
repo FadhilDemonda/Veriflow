@@ -335,10 +335,6 @@ export default function DtoRecapPage() {
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Rekapan Kegiatan DTO</h1>
-            <p className="text-sm text-[var(--text-muted)] mt-1">
-              Berdiri sendiri dari alur tiket. Tambah manual atau import judul &amp; link dari
-              Request/Tiket lalu lengkapi metadata 13 kolom.
-            </p>
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">

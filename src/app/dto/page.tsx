@@ -144,9 +144,6 @@ export default function DtoTodayPage() {
               <h1 className="text-2xl font-bold text-[var(--text-main)]">
                 Halo, {user.full_name}
               </h1>
-              <p className="text-sm text-[var(--text-muted)] mt-1">
-                Fokus pekerjaan aktif hari ini: Perlu Verifikasi, {inProgressLabel}, Revisi, dan Menunggu UAT.
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <ModernSelect

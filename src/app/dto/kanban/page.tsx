@@ -276,9 +276,6 @@ export default function DtoKanbanPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Kanban &amp; Proyek DTO</h1>
-            <p className="text-sm text-[var(--text-muted)] mt-0.5">
-              Pantau alur Verifikasi hingga Ditolak dalam tampilan Board (scroll horizontal) atau List.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

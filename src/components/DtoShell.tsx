@@ -270,22 +270,32 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [maxShortcuts, setMaxShortcuts] = useState(8);
-  const shortcutsWrapRef = useRef<HTMLDivElement>(null);
+  const desktopShortcutsWrapRef = useRef<HTMLDivElement>(null);
+  const mobileShortcutsWrapRef = useRef<HTMLDivElement>(null);
   const drawerRef = useDialogA11y(mobileOpen, () => setMobileOpen(false));
   const verifyCount = tickets.filter((t) => t.status === "SUBMITTED").length;
 
   useEffect(() => {
-    const el = shortcutsWrapRef.current;
-    if (!el) return;
     const updateCount = () => {
+      const mobileEl = mobileShortcutsWrapRef.current;
+      const desktopEl = desktopShortcutsWrapRef.current;
+      const preferred = mobileOpen ? mobileEl : desktopEl;
+      const el =
+        preferred && preferred.clientHeight > 0
+          ? preferred
+          : mobileEl && mobileEl.clientHeight > 0
+            ? mobileEl
+            : desktopEl;
+      if (!el || el.clientHeight <= 0) return;
       const count = Math.max(1, Math.floor((el.clientHeight + 2) / 30));
       setMaxShortcuts(count);
     };
     updateCount();
     const observer = new ResizeObserver(updateCount);
-    observer.observe(el);
+    if (desktopShortcutsWrapRef.current) observer.observe(desktopShortcutsWrapRef.current);
+    if (mobileShortcutsWrapRef.current) observer.observe(mobileShortcutsWrapRef.current);
     return () => observer.disconnect();
-  }, []);
+  }, [mobileOpen]);
 
   const q = shortcutQuery.trim().toLowerCase();
   const shortcuts = tickets
@@ -387,7 +397,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
     year: "numeric",
   }).format(new Date());
 
-  const sidebarContent = (
+  const renderSidebarContent = (shortcutsRef: React.RefObject<HTMLDivElement | null>) => (
     <div className="flex flex-col h-full p-4 gap-4 overflow-hidden">
       <div className="flex flex-col flex-1 min-h-0 gap-5">
         <div className="flex items-center justify-between px-1 shrink-0">
@@ -457,7 +467,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
             />
           </div>
 
-          <div ref={shortcutsWrapRef} className="flex-1 min-h-0 overflow-hidden space-y-0.5">
+          <div ref={shortcutsRef} className="flex-1 min-h-0 overflow-hidden space-y-0.5">
             {shortcuts.length === 0 ? (
               <p className="px-2 py-2 text-xs text-[var(--sb-subtle)]">
                 {onlyMyShortcuts && !q ? "Belum ada request saya" : "Tidak ditemukan"}
@@ -575,7 +585,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
         style={{ background: "var(--sb-bg)" }}
         className="hidden lg:block w-64 shrink-0 border-r border-[var(--sb-border)] sticky top-0 h-screen"
       >
-        {sidebarContent}
+        {renderSidebarContent(desktopShortcutsWrapRef)}
       </aside>
 
       {/* Mobile Drawer */}
@@ -594,7 +604,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
             style={{ background: "var(--sb-bg)" }}
             className="relative w-72 max-w-[85vw] border-r border-[var(--sb-border)] h-full z-10 focus:outline-none"
           >
-            {sidebarContent}
+            {renderSidebarContent(mobileShortcutsWrapRef)}
           </aside>
         </div>
       )}

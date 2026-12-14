@@ -129,9 +129,6 @@ export default function DtoUsersPage() {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Manajemen User Tim DTO</h1>
-            <p className="text-sm text-[var(--text-muted)] mt-1">
-              Kelola akun anggota Tim DTO (NIK, nama, fokus, jabatan, dan password).
-            </p>
           </div>
           <button
             type="button"

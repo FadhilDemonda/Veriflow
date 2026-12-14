@@ -260,9 +260,9 @@ export function NotificationBell() {
         <div
           role="region"
           aria-label="Daftar Notifikasi"
-          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl z-50 overflow-hidden"
+          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl z-50 overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-[var(--text-main)]">Notifikasi</span>
               {unreadCount > 0 && (
@@ -295,7 +295,7 @@ export function NotificationBell() {
             </div>
           </div>
 
-          <div className="max-h-96 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+          <div className="max-h-[min(24rem,calc(100vh-10rem))] overflow-y-auto divide-y divide-[var(--border-subtle)]">
             {loading && notifications.length === 0 ? (
               <p className="p-4 text-xs text-[var(--text-muted)] text-center">
                 Memuat notifikasi...
@@ -366,7 +366,7 @@ export function NotificationBell() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-5 right-5 z-50 w-80 sm:w-96 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3.5 flex items-start gap-3"
+            className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-96 z-50 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3.5 flex items-start gap-3"
           >
             <button
               type="button"
