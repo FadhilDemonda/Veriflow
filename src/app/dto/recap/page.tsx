@@ -95,6 +95,7 @@ export default function DtoRecapPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importQuery, setImportQuery] = useState("");
   const [importPicFilter, setImportPicFilter] = useState<"MINE" | "ALL">("MINE");
+  const [importOnlyUnrecapped, setImportOnlyUnrecapped] = useState(false);
   const importDialogRef = useDialogA11y(importOpen, () => setImportOpen(false));
 
   const loadEntries = useCallback(async () => {
@@ -110,6 +111,14 @@ export default function DtoRecapPage() {
 
   useEffect(() => {
     loadEntries();
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("unrecapped") === "1") {
+        setImportOnlyUnrecapped(true);
+        setImportPicFilter("ALL");
+        setImportOpen(true);
+      }
+    }
     fetch("/api/dto/master-recap", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -289,8 +298,21 @@ export default function DtoRecapPage() {
     monthFilter
   )}&pic=${encodeURIComponent(picFilter)}`;
 
+  const recappedTicketIds = new Set(
+    entries.map((e) => (e.source_ticket_id ?? "").trim()).filter(Boolean)
+  );
+  const unrecappedDoneTickets = tickets.filter(
+    (t) => t.status === "DONE" && !recappedTicketIds.has(t.ticket_id)
+  );
+  const unrecappedMineCount = unrecappedDoneTickets.filter(
+    (t) => t.executor_nik === user.nik
+  ).length;
+
   const iq = importQuery.trim().toLowerCase();
   const importCandidates = tickets.filter((t) => {
+    if (importOnlyUnrecapped && (t.status !== "DONE" || recappedTicketIds.has(t.ticket_id))) {
+      return false;
+    }
     if (importPicFilter === "MINE" && user?.nik && t.executor_nik !== user.nik) {
       return false;
     }
@@ -322,7 +344,10 @@ export default function DtoRecapPage() {
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setImportOpen(true)}
+              onClick={() => {
+                setImportOnlyUnrecapped(false);
+                setImportOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] whitespace-nowrap"
             >
               <Import className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
@@ -348,6 +373,28 @@ export default function DtoRecapPage() {
             </button>
           </div>
         </div>
+
+        {!loadingRecap && unrecappedDoneTickets.length > 0 && (
+          <div className="rounded-xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-medium text-[var(--st-hold-text)]">
+              Ada <strong>{unrecappedDoneTickets.length}</strong> tiket Selesai yang belum masuk
+              Rekapan
+              {unrecappedMineCount > 0 ? ` (${unrecappedMineCount} milik Anda)` : ""}.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setImportPicFilter(unrecappedMineCount > 0 ? "MINE" : "ALL");
+                setImportOnlyUnrecapped(true);
+                setImportOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 shrink-0"
+            >
+              <Import className="w-3.5 h-3.5" />
+              Lihat &amp; Import
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -659,10 +706,27 @@ export default function DtoRecapPage() {
                   Semuanya
                 </button>
               </div>
+              <button
+                type="button"
+                aria-pressed={importOnlyUnrecapped}
+                onClick={() => setImportOnlyUnrecapped((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors shrink-0 ${
+                  importOnlyUnrecapped
+                    ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                    : "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                }`}
+              >
+                Belum Direkap
+              </button>
             </div>
 
             <div className="overflow-y-auto space-y-2 pr-1">
-              {importCandidates.map((t) => {
+              {importCandidates.length === 0 ? (
+                <p className="py-8 text-center text-xs text-[var(--text-muted)]">
+                  Tidak ada tiket yang cocok dengan filter ini.
+                </p>
+              ) : (
+              importCandidates.map((t) => {
                 const recapCount = entries.filter(
                   (e) => e.source_ticket_id === t.ticket_id
                 ).length;
@@ -700,7 +764,8 @@ export default function DtoRecapPage() {
                     </p>
                   </button>
                 );
-              })}
+              })
+              )}
             </div>
           </div>
         </div>

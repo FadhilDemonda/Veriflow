@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, Inbox, RotateCcw } from "lucide-react";
+import { Clock, Inbox, RotateCcw, Send } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
 import { TicketStubCard } from "@/components/TicketStubCard";
@@ -48,6 +48,7 @@ export default function DtoTodayPage() {
   const requestList = dateFilteredTickets.filter((t) => t.status === "SUBMITTED");
   const inProgressList = picFilteredTickets.filter((t) => t.status === "IN_PROGRESS");
   const revisionList = picFilteredTickets.filter((t) => t.status === "REVISION");
+  const uatReviewList = picFilteredTickets.filter((t) => t.status === "UAT_REVIEW");
 
   async function handleClaimPic(ticket: TicketSummary) {
     setActionError("");
@@ -116,6 +117,16 @@ export default function DtoTodayPage() {
       dotClass: "bg-[var(--st-rev-dot)]",
       badgeClass: "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]",
     },
+    {
+      title: "Menunggu UAT",
+      emptyText:
+        picFilter === "MINE"
+          ? "Tidak ada tiket Anda yang sedang menunggu UAT pemohon pada rentang tanggal ini."
+          : "Tidak ada tiket berstatus Menunggu UAT pada rentang tanggal ini.",
+      items: uatReviewList,
+      dotClass: "bg-[var(--st-uat-dot)]",
+      badgeClass: "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]",
+    },
   ];
 
   return (
@@ -134,7 +145,7 @@ export default function DtoTodayPage() {
                 Halo, {user.full_name}
               </h1>
               <p className="text-sm text-[var(--text-muted)] mt-1">
-                Fokus pekerjaan aktif hari ini: Perlu Verifikasi, {inProgressLabel}, dan Revisi.
+                Fokus pekerjaan aktif hari ini: Perlu Verifikasi, {inProgressLabel}, Revisi, dan Menunggu UAT.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -179,7 +190,7 @@ export default function DtoTodayPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {[
               {
                 label: "Perlu Verifikasi",
@@ -198,6 +209,12 @@ export default function DtoTodayPage() {
                 val: revisionList.length,
                 icon: RotateCcw,
                 iconWrap: "bg-[var(--st-rev-bg)] text-[var(--st-rev-text)] border border-[var(--st-rev-border)]",
+              },
+              {
+                label: "Menunggu UAT",
+                val: uatReviewList.length,
+                icon: Send,
+                iconWrap: "bg-[var(--st-uat-bg)] text-[var(--st-uat-text)] border border-[var(--st-uat-border)]",
               },
             ].map((s) => {
               const Icon = s.icon;

@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  User,
   Users,
   X,
 } from "lucide-react";
@@ -64,6 +65,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   const pathname = usePathname();
   const router = useRouter();
   const [shortcutQuery, setShortcutQuery] = useState("");
+  const [onlyMyShortcuts, setOnlyMyShortcuts] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -89,6 +91,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   const q = shortcutQuery.trim().toLowerCase();
   const shortcuts = tickets
     .filter((t) => {
+      if (onlyMyShortcuts && t.executor_nik !== user.nik) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -240,17 +243,33 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
 
         {/* Pintasan Request dengan kotak search real-time */}
         <div className="flex flex-col flex-1 min-h-0 gap-2.5">
-          <div className="px-1 flex items-center justify-between shrink-0">
-            <span className="text-[11px] font-semibold tracking-wider text-[var(--sb-subtle)]">
+          <div className="px-1 flex items-center justify-between gap-1 shrink-0">
+            <span className="text-[11px] font-semibold tracking-wider text-[var(--sb-subtle)] truncate">
               PINTASAN REQUEST
             </span>
-            <Link
-              href="/dto/new"
-              aria-label="Tambah tugas DTO"
-              className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setOnlyMyShortcuts((prev) => !prev)}
+                aria-pressed={onlyMyShortcuts}
+                title={onlyMyShortcuts ? "Tampilkan semua request" : "Filter request saya"}
+                className={`h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium transition-colors ${
+                  onlyMyShortcuts
+                    ? "bg-[var(--sb-active-bg)] text-[var(--sb-active-text)] shadow-sm"
+                    : "text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+                }`}
+              >
+                <User className="w-3 h-3 shrink-0" />
+                <span>{onlyMyShortcuts ? "Saya" : "Semua"}</span>
+              </button>
+              <Link
+                href="/dto/new"
+                aria-label="Tambah tugas DTO"
+                className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--sb-muted)] hover:text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
 
           <div className="relative shrink-0">
@@ -267,7 +286,9 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
 
           <div ref={shortcutsWrapRef} className="flex-1 min-h-0 overflow-hidden space-y-0.5">
             {shortcuts.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-[var(--sb-subtle)]">Tidak ditemukan</p>
+              <p className="px-2 py-2 text-xs text-[var(--sb-subtle)]">
+                {onlyMyShortcuts && !q ? "Belum ada request saya" : "Tidak ditemukan"}
+              </p>
             ) : (
               shortcuts.map((t) => {
                 const isSelected = pathname === `/dto/tickets/${t.ticket_id}`;

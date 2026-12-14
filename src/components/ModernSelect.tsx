@@ -41,6 +41,8 @@ export function ModernSelect({
   clearable = false,
 }: ModernSelectProps) {
   const [open, setOpen] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
+  const [listMaxHeight, setListMaxHeight] = useState<number>(288);
   const [search, setSearch] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -58,8 +60,21 @@ export function ModernSelect({
     );
   }, [options, search, searchable]);
 
+  function updatePlacement() {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect || typeof window === "undefined") return;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const shouldFlip = spaceBelow < 320 && spaceAbove > spaceBelow;
+    const avail = shouldFlip ? spaceAbove : spaceBelow;
+    const searchAllowance = searchable ? 56 : 12;
+    setOpenUpward(shouldFlip);
+    setListMaxHeight(Math.max(120, Math.min(288, Math.floor(avail - searchAllowance))));
+  }
+
   useEffect(() => {
     if (!open) return;
+    updatePlacement();
     function handleOutside(e: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -73,11 +88,15 @@ export function ModernSelect({
     }
     document.addEventListener("mousedown", handleOutside);
     document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", updatePlacement);
+    window.addEventListener("scroll", updatePlacement, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", updatePlacement);
+      window.removeEventListener("scroll", updatePlacement, true);
     };
-  }, [open]);
+  }, [open, searchable]);
 
   useEffect(() => {
     if (!open) return;
@@ -99,6 +118,7 @@ export function ModernSelect({
 
   function openSelect(initialIndex?: number) {
     if (options.length === 0) return;
+    updatePlacement();
     setSearch("");
     const idx =
       initialIndex !== undefined
@@ -211,7 +231,11 @@ export function ModernSelect({
       </button>
 
       {open && (
-        <div className="absolute z-50 mt-1.5 min-w-full w-max max-w-[min(26rem,85vw)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl overflow-hidden">
+        <div
+          className={`absolute left-0 z-50 min-w-full w-max max-w-[min(26rem,85vw)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl overflow-hidden ${
+            openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
+          }`}
+        >
           {searchable && (
             <div className="p-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-2.5 py-1.5 focus-within:border-[var(--accent)]">
@@ -256,7 +280,8 @@ export function ModernSelect({
           <ul
             id={listboxId}
             role="listbox"
-            className="max-h-72 overflow-y-auto p-1 space-y-0.5"
+            style={{ maxHeight: `${listMaxHeight}px` }}
+            className="overflow-y-auto p-1 space-y-0.5"
           >
             {clearable && value && (
               <li>

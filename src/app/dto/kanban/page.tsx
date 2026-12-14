@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type DragEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
@@ -22,7 +23,7 @@ import { getCurrentMonthKey, isTicketInMonth } from "@/lib/date-filter";
 import { getAvatarTone } from "@/lib/ui-colors";
 import { buildUatLink, getTaskCategory, STATUS_LABELS } from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { TaskCategory, TicketStatus, TicketSummary } from "@/types/domain";
+import type { RecapEntry, TaskCategory, TicketStatus, TicketSummary } from "@/types/domain";
 
 const BOARD_COLUMNS: Array<{
   key: TicketStatus;
@@ -97,6 +98,7 @@ const LIST_GROUPS: Array<{
 }));
 
 export default function DtoKanbanPage() {
+  const router = useRouter();
   const { loading, error: workspaceError, user, users, tickets, reload } = useDtoWorkspace();
   const [viewMode, setViewMode] = useState<"BOARD" | "LIST">("BOARD");
   const [picFilter, setPicFilter] = useState<string>("ALL");
@@ -104,6 +106,8 @@ export default function DtoKanbanPage() {
   const [monthFilter, setMonthFilter] = useState<string>(() => getCurrentMonthKey());
   const [statusFilter, setStatusFilter] = useState<"ALL" | TicketStatus>("ALL");
   const [query, setQuery] = useState("");
+  const [recappedTicketIds, setRecappedTicketIds] = useState<Set<string>>(() => new Set());
+  const [recapLoaded, setRecapLoaded] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<TicketStatus | null>(null);
@@ -122,6 +126,31 @@ export default function DtoKanbanPage() {
         setViewMode("LIST");
       }
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadRecapStatus = () => {
+      fetch("/api/dto/recap", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !Array.isArray(data?.entries)) return;
+          const ids = new Set<string>(
+            (data.entries as RecapEntry[])
+              .map((e) => (e.source_ticket_id ?? "").trim())
+              .filter(Boolean)
+          );
+          setRecappedTicketIds(ids);
+          setRecapLoaded(true);
+        })
+        .catch(() => {});
+    };
+    loadRecapStatus();
+    window.addEventListener("dto:sync-workspace", loadRecapStatus);
+    return () => {
+      active = false;
+      window.removeEventListener("dto:sync-workspace", loadRecapStatus);
+    };
   }, []);
 
   if (loading || !user) {
@@ -144,7 +173,7 @@ export default function DtoKanbanPage() {
     if (picFilter !== "ALL" && picFilter !== "MINE" && t.executor_nik !== picFilter) return false;
     if (categoryFilter !== "ALL" && getTaskCategory(t) !== categoryFilter) return false;
     if (viewMode === "LIST" && statusFilter !== "ALL" && t.status !== statusFilter) return false;
-    if (viewMode === "LIST" && q) {
+    if (q) {
       const hit =
         t.title.toLowerCase().includes(q) ||
         t.unit.toLowerCase().includes(q) ||
@@ -159,7 +188,7 @@ export default function DtoKanbanPage() {
     if (ticket.status === target) return;
 
     if (target === "UAT_REVIEW") {
-      window.location.href = `/dto/tickets/${ticket.ticket_id}?action=submit-uat`;
+      router.push(`/dto/tickets/${ticket.ticket_id}?action=submit-uat`);
       return;
     }
 
@@ -283,6 +312,18 @@ export default function DtoKanbanPage() {
                 <List className="w-3.5 h-3.5" />
                 List
               </button>
+            </div>
+
+            <div className="relative w-full sm:w-56">
+              <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Cari tiket"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari judul, unit, kode..."
+                className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)]"
+              />
             </div>
 
             <ModernSelect
@@ -540,6 +581,21 @@ export default function DtoKanbanPage() {
                                     {copiedId === t.ticket_id ? "Tersalin" : "Link UAT"}
                                   </button>
                                 )}
+                                {t.status === "DONE" && recapLoaded && (
+                                  recappedTicketIds.has(t.ticket_id) ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[10px] font-semibold">
+                                      <Check className="w-3 h-3" />
+                                      Direkap
+                                    </span>
+                                  ) : (
+                                    <Link
+                                      href="/dto/recap?unrecapped=1"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] text-[10px] font-semibold hover:brightness-95"
+                                    >
+                                      Belum direkap
+                                    </Link>
+                                  )
+                                )}
                                 {(priority || neededDate) && (
                                   <div className="ml-auto inline-flex items-center gap-1.5 shrink-0">
                                     {priority && (
@@ -606,18 +662,6 @@ export default function DtoKanbanPage() {
                     </button>
                   );
                 })}
-              </div>
-
-              <div className="relative w-full lg:w-64">
-                <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  aria-label="Cari tiket"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari judul, unit, kode..."
-                  className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] pl-8 pr-3 py-2 text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)]"
-                />
               </div>
             </div>
 
@@ -753,6 +797,21 @@ export default function DtoKanbanPage() {
                                       >
                                         Lanjutkan
                                       </button>
+                                    )}
+                                    {t.status === "DONE" && recapLoaded && (
+                                      recappedTicketIds.has(t.ticket_id) ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[11px] font-semibold">
+                                          <Check className="w-3 h-3" />
+                                          Direkap
+                                        </span>
+                                      ) : (
+                                        <Link
+                                          href="/dto/recap?unrecapped=1"
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] text-[11px] font-semibold hover:brightness-95"
+                                        >
+                                          Belum direkap
+                                        </Link>
+                                      )
                                     )}
                                     <Link
                                       href={`/dto/tickets/${t.ticket_id}`}

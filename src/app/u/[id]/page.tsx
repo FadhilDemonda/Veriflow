@@ -231,7 +231,7 @@ export default function PublicUatLinkPage() {
 
           {(ticket.status === "ON_HOLD" || ticket.status === "REJECTED") && (() => {
             const actionName = ticket.status === "ON_HOLD" ? "HOLD_TICKET" : "REJECT_TICKET";
-            const reasonLog = [...logs].reverse().find((l) => l.action === actionName);
+            const reasonLog = logs.find((l) => l.action === actionName);
             return (
               <div
                 className={`rounded-xl border p-4 space-y-1 ${
