@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -118,6 +118,7 @@ export default function DtoKanbanPage() {
     mode: VerifyMode;
     ticket: TicketSummary | null;
   }>({ open: false, mode: "WORK", ticket: null });
+  const boardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -152,6 +153,34 @@ export default function DtoKanbanPage() {
       window.removeEventListener("dto:sync-workspace", loadRecapStatus);
     };
   }, []);
+
+  useEffect(() => {
+    if (viewMode !== "BOARD" || loading) return;
+    const board = boardRef.current;
+    if (!board) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (getComputedStyle(board).overflowY !== "hidden") return;
+      if (e.ctrlKey || e.shiftKey || e.deltaY === 0 || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) {
+        return;
+      }
+
+      const cardsEl = (e.target as HTMLElement | null)?.closest("[data-kanban-cards]") as HTMLElement | null;
+      if (cardsEl && cardsEl.scrollHeight > cardsEl.clientHeight + 1) {
+        return;
+      }
+
+      if (board.scrollWidth > board.clientWidth) {
+        e.preventDefault();
+        board.scrollLeft += e.deltaY;
+      }
+    };
+
+    board.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      board.removeEventListener("wheel", handleWheel);
+    };
+  }, [viewMode, loading]);
 
   if (loading || !user) {
     return (
@@ -265,15 +294,15 @@ export default function DtoKanbanPage() {
   }
 
   return (
-    <DtoShell user={user} tickets={tickets} breadcrumb="Kanban & Proyek">
-      <div className="space-y-5">
+    <DtoShell user={user} tickets={tickets} breadcrumb="Kanban & Proyek" lockViewport={viewMode === "BOARD"}>
+      <div className={viewMode === "BOARD" ? "flex flex-col gap-4 md:flex-1 md:min-h-0" : "space-y-5"}>
         {workspaceError ? (
-          <div className="rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
+          <div className="shrink-0 rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] p-4 text-sm text-[var(--st-rev-text)]">
             {workspaceError}
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="shrink-0 relative z-20 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text-main)]">Kanban &amp; Proyek DTO</h1>
           </div>
@@ -398,7 +427,10 @@ export default function DtoKanbanPage() {
         </div>
 
         {viewMode === "BOARD" ? (
-          <div className="flex gap-3.5 overflow-x-auto pb-3 items-start">
+          <div
+            ref={boardRef}
+            className="kanban-board-scroll flex gap-3.5 overflow-x-auto md:overflow-y-hidden pb-3 items-start md:items-stretch md:flex-1 md:min-h-0 overscroll-x-contain"
+          >
               {BOARD_COLUMNS.map((col) => {
                 const items = visibleTickets.filter((t) => t.status === col.key);
                 const isOver = dragOverCol === col.key;
@@ -411,11 +443,11 @@ export default function DtoKanbanPage() {
                     }}
                     onDragLeave={() => setDragOverCol(null)}
                     onDrop={(e) => handleDrop(e, col.key)}
-                    className={`w-[280px] sm:w-[295px] shrink-0 rounded-2xl border p-3.5 space-y-3 min-h-[280px] transition ${col.colClass} ${
+                    className={`w-[280px] sm:w-[295px] shrink-0 rounded-2xl border p-3.5 flex flex-col gap-3 min-h-[280px] md:min-h-0 md:max-h-full transition ${col.colClass} ${
                       isOver ? "ring-2 ring-[var(--accent)]" : ""
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 pb-1">
+                    <div className="shrink-0 flex items-center justify-between gap-2 pb-1">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${col.dotClass}`} />
                         <h2 className="text-sm font-bold text-[var(--text-main)] truncate">
@@ -432,14 +464,17 @@ export default function DtoKanbanPage() {
                     {col.key === "IN_PROGRESS" && (
                       <Link
                         href="/dto/new"
-                        className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent)]"
+                        className="shrink-0 flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent)]"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Tambah Tugas Internal
                       </Link>
                     )}
 
-                    <div className="space-y-2.5">
+                    <div
+                      data-kanban-cards
+                      className="kanban-col-scroll space-y-2.5 md:flex-1 md:min-h-0 md:overflow-y-auto overscroll-y-contain px-1.5 -mx-1.5 py-1"
+                    >
                       {items.length === 0 ? (
                         <p className="text-xs text-[var(--text-subtle)] text-center py-6">Kosong</p>
                       ) : (
@@ -454,7 +489,7 @@ export default function DtoKanbanPage() {
                               key={t.ticket_id}
                               draggable
                               onDragStart={(e) => handleDragStart(e, t.ticket_id)}
-                              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-2.5 cursor-grab active:cursor-grabbing hover:border-[var(--border-strong)] shadow-sm transition"
+                              className="kanban-card rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-2.5 cursor-grab active:cursor-grabbing hover:border-[var(--border-strong)]"
                             >
                               <div className="flex items-center justify-between gap-1.5">
                                 <span className="text-[11px] font-mono font-bold text-[var(--text-subtle)]">
@@ -517,7 +552,7 @@ export default function DtoKanbanPage() {
                                 )}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1">
                                 {t.status === "SUBMITTED" && (
                                   <>
                                     <Link
@@ -580,25 +615,25 @@ export default function DtoKanbanPage() {
                                 )}
                                 {t.status === "DONE" && recapLoaded && (
                                   recappedTicketIds.has(t.ticket_id) ? (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[10px] font-semibold">
-                                      <Check className="w-3 h-3" />
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] text-[10px] font-semibold whitespace-nowrap">
+                                      <Check className="w-2.5 h-2.5 shrink-0" />
                                       Direkap
                                     </span>
                                   ) : (
                                     <Link
                                       href="/dto/recap?unrecapped=1"
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] text-[10px] font-semibold hover:brightness-95"
+                                      className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] text-[10px] font-semibold whitespace-nowrap hover:brightness-95"
                                     >
                                       Belum direkap
                                     </Link>
                                   )
                                 )}
                                 {(priority || neededDate) && (
-                                  <div className="ml-auto inline-flex items-center gap-1.5 shrink-0">
+                                  <div className="ml-auto inline-flex items-center gap-1 shrink-0">
                                     {priority && (
                                       <span
                                         title="Prioritas"
-                                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${
                                           priority === "Tinggi"
                                             ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
                                             : priority === "Sedang"
@@ -612,9 +647,9 @@ export default function DtoKanbanPage() {
                                     {neededDate && (
                                       <span
                                         title="Tanggal tenggat"
-                                        className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--text-muted)] shrink-0"
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-mono text-[var(--text-muted)] shrink-0 whitespace-nowrap"
                                       >
-                                        <Calendar className="w-3 h-3 text-[var(--accent-bright)]" />
+                                        <Calendar className="w-2.5 h-2.5 text-[var(--accent-bright)] shrink-0" />
                                         {neededDate}
                                       </span>
                                     )}
@@ -714,7 +749,7 @@ export default function DtoKanbanPage() {
                                   className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[var(--bg-surface-2)]/60 transition"
                                 >
                                   <div className="min-w-0 flex-1 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1">
                                       <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
                                         {t.ticket_id}
                                       </span>

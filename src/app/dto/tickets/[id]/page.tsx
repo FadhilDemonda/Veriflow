@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  ArrowLeft,
   Calendar,
   Check,
   CheckCircle2,
@@ -21,6 +22,7 @@ import {
   Plus,
   RotateCcw,
   Send,
+  Target,
   Trash2,
   UserCheck,
   Wrench,
@@ -33,7 +35,11 @@ import { EditRequestModal } from "@/components/EditRequestModal";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MultiLinkInput } from "@/components/MultiLinkInput";
 import { VerifyTicketModal, type VerifyMode } from "@/components/VerifyTicketModal";
-import { computeTicketResponseTimes, formatShortTimestampId } from "@/lib/response-time";
+import {
+  computeTicketResponseTimes,
+  formatDurationId,
+  formatShortTimestampId,
+} from "@/lib/response-time";
 import {
   RecapFormModal,
   getDefaultMonthLabel,
@@ -63,6 +69,79 @@ import {
 } from "@/lib/workflow";
 import type { PublicDtoUser, TaskCategory, TicketDetail } from "@/types/domain";
 
+type AdaptiveTextBlock =
+  | { type: "list"; items: string[] }
+  | { type: "paragraph"; text: string };
+
+function isBulletLine(line: string): boolean {
+  return /^(?:[-•*]|\d+[.)])\s+/.test(line);
+}
+
+function stripBulletPrefix(line: string): string {
+  return line.replace(/^(?:[-•*]|\d+[.)])\s+/, "").trim();
+}
+
+function splitAdaptiveTicketText(
+  goalVal: string,
+  detailNotesVal: string,
+  fallbackTitle: string
+): { heroHeadline: string; blocks: AdaptiveTextBlock[] } {
+  const goalLines = goalVal
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const noteLines = detailNotesVal
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let heroHeadline = "";
+  let detailLines: string[] = [];
+
+  if (goalLines.length === 0) {
+    if (noteLines.length > 0 && !isBulletLine(noteLines[0]) && noteLines[0].length <= 220) {
+      heroHeadline = noteLines[0];
+      detailLines = noteLines.slice(1);
+    } else if (noteLines.length > 0) {
+      heroHeadline = "";
+      detailLines = noteLines;
+    } else {
+      heroHeadline = fallbackTitle;
+      detailLines = [];
+    }
+  } else if (!isBulletLine(goalLines[0]) && goalLines[0].length <= 220) {
+    heroHeadline = goalLines[0];
+    detailLines = [...goalLines.slice(1), ...noteLines];
+  } else {
+    heroHeadline = "";
+    detailLines = [...goalLines, ...noteLines];
+  }
+
+  const blocks: AdaptiveTextBlock[] = [];
+  for (const line of detailLines) {
+    if (isBulletLine(line)) {
+      const cleaned = stripBulletPrefix(line);
+      if (!cleaned) continue;
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === "list") {
+        last.items.push(cleaned);
+      } else {
+        blocks.push({ type: "list", items: [cleaned] });
+      }
+    } else {
+      blocks.push({ type: "paragraph", text: line });
+    }
+  }
+
+  return { heroHeadline, blocks };
+}
+
+function autoResizeTextarea(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
+
 export default function DtoTicketDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -77,10 +156,11 @@ export default function DtoTicketDetailPage() {
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskError, setNewTaskError] = useState("");
   const newTaskInputRef = useRef<HTMLInputElement>(null);
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [editingTaskTitle, setEditingTaskTitle] = useState("");
-  const [editingTaskError, setEditingTaskError] = useState("");
-  const [savingTaskEdit, setSavingTaskEdit] = useState(false);
+  const [reminderMode, setReminderMode] = useState<"VIEW" | "ADD" | "EDIT" | "DELETE">("VIEW");
+  const [reminderDrafts, setReminderDrafts] = useState<Record<string, string>>({});
+  const [reminderError, setReminderError] = useState("");
+  const [selectedDeleteTaskIds, setSelectedDeleteTaskIds] = useState<Set<string>>(() => new Set());
+  const [savingReminders, setSavingReminders] = useState(false);
   const [uatCriteria, setUatCriteria] = useState<string[]>([]);
   const [masterUatTemplate, setMasterUatTemplate] = useState<string[]>([]);
   const [newUatCriterion, setNewUatCriterion] = useState("");
@@ -90,6 +170,8 @@ export default function DtoTicketDetailPage() {
   const uatMoreMenuRef = useRef<HTMLDivElement>(null);
   const [showUatApproveMenu, setShowUatApproveMenu] = useState(false);
   const uatApproveMenuRef = useRef<HTMLDivElement>(null);
+  const [actionMenuOpen, setActionMenuOpen] = useState(false);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
   const [uatOutputUrl, setUatOutputUrl] = useState("");
   const [uatQueryUrl, setUatQueryUrl] = useState("");
   const [savingPic, setSavingPic] = useState(false);
@@ -220,7 +302,7 @@ export default function DtoTicketDetailPage() {
   }, [loadDetail]);
 
   useEffect(() => {
-    if (!showUatMoreMenu && !showUatApproveMenu) return;
+    if (!showUatMoreMenu && !showUatApproveMenu && !actionMenuOpen) return;
     function handleOutside(e: MouseEvent) {
       if (uatMoreMenuRef.current && !uatMoreMenuRef.current.contains(e.target as Node)) {
         setShowUatMoreMenu(false);
@@ -228,11 +310,15 @@ export default function DtoTicketDetailPage() {
       if (uatApproveMenuRef.current && !uatApproveMenuRef.current.contains(e.target as Node)) {
         setShowUatApproveMenu(false);
       }
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
+        setActionMenuOpen(false);
+      }
     }
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setShowUatMoreMenu(false);
         setShowUatApproveMenu(false);
+        setActionMenuOpen(false);
       }
     }
     document.addEventListener("mousedown", handleOutside);
@@ -241,7 +327,7 @@ export default function DtoTicketDetailPage() {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [showUatMoreMenu, showUatApproveMenu]);
+  }, [showUatMoreMenu, showUatApproveMenu, actionMenuOpen]);
 
   function notify(msg: string) {
     setToast(msg);
@@ -332,6 +418,20 @@ export default function DtoTicketDetailPage() {
     }
   }
 
+  function openAddReminder() {
+    setReminderMode("ADD");
+    setNewTaskError("");
+    setReminderError("");
+    requestAnimationFrame(() => newTaskInputRef.current?.focus());
+  }
+
+  function cancelReminderMode() {
+    setReminderMode("VIEW");
+    setReminderError("");
+    setNewTaskError("");
+    setSelectedDeleteTaskIds(new Set());
+  }
+
   async function handleAddTask(e: FormEvent) {
     e.preventDefault();
     if (!newTaskTitle.trim()) {
@@ -340,65 +440,108 @@ export default function DtoTicketDetailPage() {
       return;
     }
     setNewTaskError("");
-    const res = await fetch(`/api/dto/tickets/${ticketId}/tasks`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: newTaskTitle.trim() }),
-    });
-    if (res.ok) {
-      setNewTaskTitle("");
-      await Promise.all([loadDetail(), reloadWorkspace()]);
+    setSavingReminders(true);
+    try {
+      const res = await fetch(`/api/dto/tickets/${ticketId}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: newTaskTitle.trim() }),
+      });
+      if (res.ok) {
+        setNewTaskTitle("");
+        setReminderMode("VIEW");
+        await Promise.all([loadDetail(), reloadWorkspace()]);
+      } else {
+        const json = await res.json().catch(() => ({}));
+        setNewTaskError(json.error || "Gagal menambah reminder.");
+      }
+    } finally {
+      setSavingReminders(false);
     }
   }
 
-  async function handleDeleteTask(taskId: string) {
-    await fetch(`/api/dto/tickets/${ticketId}/tasks/${taskId}`, { method: "DELETE" });
-    if (editingTaskId === taskId) {
-      setEditingTaskId(null);
-      setEditingTaskTitle("");
-      setEditingTaskError("");
+  function openBulkEditReminders() {
+    const drafts: Record<string, string> = {};
+    for (const w of workTasks) {
+      drafts[w.task_id] = w.title;
     }
-    await Promise.all([loadDetail(), reloadWorkspace()]);
+    setReminderDrafts(drafts);
+    setReminderError("");
+    setReminderMode("EDIT");
   }
 
-  function startEditTask(taskId: string, currentTitle: string) {
-    setEditingTaskId(taskId);
-    setEditingTaskTitle(currentTitle);
-    setEditingTaskError("");
-  }
-
-  function cancelEditTask() {
-    setEditingTaskId(null);
-    setEditingTaskTitle("");
-    setEditingTaskError("");
-  }
-
-  async function handleSaveEditTask(taskId: string) {
-    const trimmed = editingTaskTitle.trim();
-    if (!trimmed) {
-      setEditingTaskError("Harap isi teks reminder terlebih dahulu.");
+  async function handleSaveBulkEditReminders() {
+    const emptyExists = workTasks.some((w) => !(reminderDrafts[w.task_id] ?? "").trim());
+    if (emptyExists) {
+      setReminderError("Semua reminder harus diisi.");
       return;
     }
-    setSavingTaskEdit(true);
-    setEditingTaskError("");
+    setSavingReminders(true);
+    setReminderError("");
     try {
-      const res = await fetch(`/api/dto/tickets/${ticketId}/tasks/${taskId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: trimmed }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        setEditingTaskError(json.error || "Gagal memperbarui reminder.");
-        return;
+      for (const w of workTasks) {
+        const nextTitle = (reminderDrafts[w.task_id] ?? "").trim();
+        if (nextTitle === w.title.trim()) continue;
+        const res = await fetch(`/api/dto/tickets/${ticketId}/tasks/${w.task_id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: nextTitle }),
+        });
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}));
+          setReminderError(json.error || "Gagal memperbarui reminder.");
+          return;
+        }
       }
-      setEditingTaskId(null);
-      setEditingTaskTitle("");
+      setReminderMode("VIEW");
       await Promise.all([loadDetail(), reloadWorkspace()]);
     } catch {
-      setEditingTaskError("Koneksi bermasalah saat menyimpan reminder.");
+      setReminderError("Koneksi bermasalah saat menyimpan reminder.");
     } finally {
-      setSavingTaskEdit(false);
+      setSavingReminders(false);
+    }
+  }
+
+  function openDeleteReminders() {
+    setSelectedDeleteTaskIds(new Set());
+    setReminderError("");
+    setReminderMode("DELETE");
+  }
+
+  function toggleDeleteTaskId(taskId: string) {
+    setSelectedDeleteTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) {
+        next.delete(taskId);
+      } else {
+        next.add(taskId);
+      }
+      return next;
+    });
+  }
+
+  async function handleConfirmDeleteReminders() {
+    if (selectedDeleteTaskIds.size === 0) return;
+    setSavingReminders(true);
+    setReminderError("");
+    try {
+      for (const taskId of Array.from(selectedDeleteTaskIds)) {
+        const res = await fetch(`/api/dto/tickets/${ticketId}/tasks/${taskId}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}));
+          setReminderError(json.error || "Gagal menghapus reminder.");
+          return;
+        }
+      }
+      setSelectedDeleteTaskIds(new Set());
+      setReminderMode("VIEW");
+      await Promise.all([loadDetail(), reloadWorkspace()]);
+    } catch {
+      setReminderError("Koneksi bermasalah saat menghapus reminder.");
+    } finally {
+      setSavingReminders(false);
     }
   }
 
@@ -767,185 +910,263 @@ export default function DtoTicketDetailPage() {
     }
   }
 
+  const isPreWorkStatus =
+    ticket.status === "SUBMITTED" ||
+    ticket.status === "ON_HOLD" ||
+    ticket.status === "REJECTED";
+  const backHref = isPreWorkStatus ? "/dto/verifikasi" : "/dto/kanban";
+  const backLabel = isPreWorkStatus ? "Kembali ke Verifikasi" : "Kembali ke Kanban";
+  const currentTaskCategory = getTaskCategory(ticket);
+  const headerPayload = (ticket.form_payload ?? {}) as Record<string, unknown>;
+  const headerPriority = String(headerPayload.priority ?? "").trim();
+  const headerNeededDate = String(headerPayload.needed_date ?? "").trim();
+  const headerPriorityBadgeClass =
+    headerPriority === "Tinggi"
+      ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+      : headerPriority === "Sedang"
+      ? "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]"
+      : "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]";
+
   return (
     <DtoShell user={user} tickets={tickets} breadcrumb={`${ticket.ticket_id}`}>
       <div className="space-y-6">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+        <div
+          className="rounded-2xl p-4 sm:p-5 text-white shadow-md space-y-3"
+          style={{ background: "var(--hero-bg)" }}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <Link
-                href={
-                  ticket.status === "SUBMITTED" ||
-                  ticket.status === "ON_HOLD" ||
-                  ticket.status === "REJECTED"
-                    ? "/dto/verifikasi"
-                    : "/dto/kanban"
-                }
-                className="hover:text-[var(--text-main)]"
+                href={backHref}
+                aria-label={backLabel}
+                title={backLabel}
+                className="w-10 h-10 rounded-full bg-white/10 border border-white/20 text-white/90 hover:bg-white/20 inline-flex items-center justify-center shrink-0 transition"
               >
-                {ticket.status === "SUBMITTED" ||
-                ticket.status === "ON_HOLD" ||
-                ticket.status === "REJECTED"
-                  ? "← Verifikasi"
-                  : "← Kanban"}
+                <ArrowLeft className="w-4 h-4" />
               </Link>
-              <span>•</span>
-              <span>{ticket.ticket_id}</span>
-              <span>•</span>
-              <span>{ticket.unit}</span>
-              <span>•</span>
-              <span>{ticket.work_type}</span>
-              {getTaskCategory(ticket) && (
-                <>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#b3cfe5]">
+                  <span>{ticket.ticket_id}</span>
+                  <span>•</span>
+                  <span>{ticket.unit}</span>
+                  <span>•</span>
+                  <span>{ticket.work_type}</span>
+                  {currentTaskCategory && (
+                    <>
+                      <span>•</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-sans text-[10px] font-bold ${
+                          currentTaskCategory === "SPRINT"
+                            ? "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)]"
+                            : "bg-[var(--sec-violet-soft)] text-[var(--sec-violet-text)]"
+                        }`}
+                      >
+                        {currentTaskCategory}
+                      </span>
+                    </>
+                  )}
                   <span>•</span>
                   <span
-                    className={`px-2 py-0.5 rounded-md font-sans text-[10px] font-bold ${
-                      getTaskCategory(ticket) === "SPRINT"
-                        ? "bg-[var(--st-prog-bg)] text-[var(--st-prog-text)]"
-                        : "bg-[var(--sec-violet-soft)] text-[var(--sec-violet-text)]"
+                    className={`px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold border ${
+                      ticket.status === "SUBMITTED"
+                        ? "bg-[var(--st-req-bg)] border-[var(--st-req-border)] text-[var(--st-req-text)]"
+                        : ticket.status === "ON_HOLD"
+                        ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
+                        : ticket.status === "REJECTED"
+                        ? "bg-[var(--st-rej-bg)] border-[var(--st-rej-border)] text-[var(--st-rej-text)]"
+                        : ticket.status === "IN_PROGRESS"
+                        ? "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]"
+                        : ticket.status === "UAT_REVIEW"
+                        ? "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]"
+                        : ticket.status === "REVISION"
+                        ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
+                        : "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
                     }`}
                   >
-                    {getTaskCategory(ticket)}
+                    {STATUS_LABELS[ticket.status]}
                   </span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-bold text-white mt-1 leading-snug">
+                  {ticket.title}
+                </h1>
+                {!ticket.form_payload && ticket.description && (
+                  <p className="text-sm text-[#cbdff0] mt-1">{ticket.description}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {ticket.status === "DONE" && (
+                <>
+                  <button
+                    type="button"
+                    title="Update / Maintenance"
+                    onClick={() => {
+                      setShowUpdateForm(true);
+                      setShowReopenForm(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold hover:brightness-110 shadow-sm transition"
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    Update
+                  </button>
+                  <button
+                    type="button"
+                    title="Minta Revisi"
+                    onClick={() => {
+                      setShowReopenForm(true);
+                      setShowUpdateForm(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cta-reject-bg)] text-white text-xs font-semibold hover:brightness-110 shadow-sm transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Revisi
+                  </button>
                 </>
               )}
-              <span>•</span>
-              <span
-                className={`px-2.5 py-0.5 rounded-full font-sans text-[10px] font-bold border ${
-                  ticket.status === "SUBMITTED"
-                    ? "bg-[var(--st-req-bg)] border-[var(--st-req-border)] text-[var(--st-req-text)]"
-                    : ticket.status === "ON_HOLD"
-                    ? "bg-[var(--st-hold-bg)] border-[var(--st-hold-border)] text-[var(--st-hold-text)]"
-                    : ticket.status === "REJECTED"
-                    ? "bg-[var(--st-rej-bg)] border-[var(--st-rej-border)] text-[var(--st-rej-text)]"
-                    : ticket.status === "IN_PROGRESS"
-                    ? "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]"
-                    : ticket.status === "UAT_REVIEW"
-                    ? "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]"
-                    : ticket.status === "REVISION"
-                    ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
-                    : "bg-[var(--st-done-bg)] border-[var(--st-done-border)] text-[var(--st-done-text)]"
-                }`}
-              >
-                {STATUS_LABELS[ticket.status]}
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold text-[var(--text-main)] mt-1">{ticket.title}</h1>
-            {!ticket.form_payload && ticket.description && (
-              <p className="text-sm text-[var(--text-muted)] mt-1">{ticket.description}</p>
-            )}
-            </div>
-
-            {ticket.status !== "SUBMITTED" && ticket.status !== "REJECTED" && (
-              <button
-                type="button"
-                onClick={openAddToRecapModal}
-                className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm hover:border-[var(--accent)] hover:bg-[var(--bg-surface-2)] transition text-left shrink-0"
-              >
-                <span className="w-9 h-9 rounded-xl bg-[var(--sec-emerald-soft)] border border-[var(--sec-emerald-border)] text-[var(--sec-emerald-text)] flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="w-4 h-4" />
-                </span>
-                <span className="leading-tight">
-                  <span className="block text-xs font-bold text-[var(--text-main)]">
-                    Tambah ke Rekapan
-                  </span>
-                  <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Catat ke Rekapan DTO
-                  </span>
-                </span>
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {ticket.status === "DONE" && (
-              <>
+              {ticket.status === "SUBMITTED" && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowUpdateForm(true);
-                    setShowReopenForm(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#274f73] text-white text-xs font-semibold hover:brightness-110"
+                  onClick={() => setVerifyState({ open: true, mode: "WORK" })}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--cta-verif-bg)] text-white text-xs font-semibold hover:brightness-110 shadow-sm transition"
                 >
-                  <Wrench className="w-3.5 h-3.5" />
-                  Update / Maintenance
+                  Verifikasi →
                 </button>
+              )}
+              {ticket.source_type === "INTERNAL_TASK" && ticket.status === "IN_PROGRESS" && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowReopenForm(true);
-                    setShowUpdateForm(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-rev-bg)] text-[var(--st-rev-text)] text-xs font-semibold hover:brightness-110"
+                  disabled={busyAction}
+                  onClick={completeInternal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--sec-emerald-solid)] text-[var(--sec-emerald-ink)] text-xs font-semibold hover:brightness-110 shadow-sm transition"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Minta Revisi
+                  Tandai Selesai ✓
                 </button>
-              </>
-            )}
-            {ticket.status === "SUBMITTED" && (
+              )}
               <button
                 type="button"
-                onClick={() => setVerifyState({ open: true, mode: "WORK" })}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[var(--cta-verif-bg)] text-white text-xs font-semibold hover:brightness-110 shadow-sm"
+                onClick={() => setEditRequestOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--sec-amber-solid)] text-[var(--sec-amber-ink)] text-xs font-semibold hover:brightness-110 shadow-sm transition"
               >
-                Verifikasi →
+                <Pencil className="w-3.5 h-3.5" />
+                Edit Isi
               </button>
-            )}
-            {ticket.status === "IN_PROGRESS" && (
-              <button
-                type="button"
-                onClick={() => setVerifyState({ open: true, mode: "HOLD" })}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] text-xs font-semibold text-[var(--st-hold-text)] hover:brightness-110"
-              >
-                <PauseCircle className="w-3.5 h-3.5" />
-                Tunda
-              </button>
-            )}
-            {ticket.status !== "SUBMITTED" && (
-              <ModernSelect
-                ariaLabel="Kategori pekerjaan"
-                value={getTaskCategory(ticket)}
-                onChange={(val) => handleChangeTaskCategory(val as "" | TaskCategory)}
-                searchable={false}
-                size="sm"
-                className="min-w-[145px]"
-                options={[
-                  { value: "", label: "Kategori: Belum" },
-                  { value: "SPRINT", label: "Sprint" },
-                  { value: "PROJEK", label: "Projek" },
-                ]}
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => setEditRequestOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
-            >
-              <Pencil className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
-              Edit Isi
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeleteConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-xs font-semibold text-[var(--st-rev-text)] hover:brightness-110"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Hapus
-            </button>
-            {ticket.source_type === "INTERNAL_TASK" && ticket.status === "IN_PROGRESS" && (
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={completeInternal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-xs font-semibold text-[var(--st-done-text)] hover:brightness-110"
-              >
-                Tandai Selesai ✓
-              </button>
-            )}
+              {ticket.status !== "SUBMITTED" && ticket.status !== "REJECTED" && (
+                <button
+                  type="button"
+                  onClick={openAddToRecapModal}
+                  title="Catat ke Rekapan DTO"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--sec-emerald-solid)] text-[var(--sec-emerald-ink)] text-xs font-semibold hover:brightness-110 shadow-sm transition"
+                >
+                  <span className="w-6 h-6 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                  </span>
+                  Rekapan
+                </button>
+              )}
+
+              <div ref={actionMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setActionMenuOpen((prev) => !prev)}
+                  aria-label="Aksi lainnya"
+                  aria-expanded={actionMenuOpen}
+                  className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 text-white hover:bg-white/20 inline-flex items-center justify-center transition"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+
+                {actionMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl p-1.5 z-30 space-y-1 text-xs">
+                    {ticket.status !== "SUBMITTED" && (
+                      <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] space-y-1.5">
+                        <p className="text-[11px] font-semibold text-[var(--text-subtle)]">
+                          Kategori Pekerjaan
+                        </p>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { value: "", label: "Belum" },
+                              { value: "SPRINT", label: "Sprint" },
+                              { value: "PROJEK", label: "Projek" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = currentTaskCategory === opt.value;
+                            return (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() => {
+                                  setActionMenuOpen(false);
+                                  handleChangeTaskCategory(opt.value as "" | TaskCategory);
+                                }}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                                  active
+                                    ? "bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]"
+                                    : "bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-main)]"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {ticket.status === "IN_PROGRESS" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          setVerifyState({ open: true, mode: "HOLD" });
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left font-semibold text-[var(--st-hold-text)] hover:bg-[var(--st-hold-bg)] transition"
+                      >
+                        <PauseCircle className="w-3.5 h-3.5" />
+                        Tunda Tiket
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionMenuOpen(false);
+                        setDeleteConfirmOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left font-semibold text-[var(--st-rev-text)] hover:bg-[var(--st-rev-bg)] transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus Tiket
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
+
+          {(ticket.form_type || headerPriority || headerNeededDate) && (
+            <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-white/15 text-xs">
+              {ticket.form_type && (
+                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-white font-semibold">
+                  {ticket.form_type}
+                </span>
+              )}
+              {headerPriority && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold ${headerPriorityBadgeClass}`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                  Prioritas: {headerPriority}
+                </span>
+              )}
+              {headerNeededDate && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0a1931]/65 border border-white/15 text-[#e2eef8] font-medium">
+                  <Calendar className="w-3.5 h-3.5" />
+                  {headerNeededDate}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {ticket.status === "SUBMITTED" && (
@@ -996,8 +1217,6 @@ export default function DtoTicketDetailPage() {
           <div className="lg:col-span-2 space-y-6">
             {(ticket.form_type || ticket.form_payload || ticket.attachment_url) && (() => {
               const payload = (ticket.form_payload ?? {}) as Record<string, unknown>;
-              const priorityVal = String(payload.priority ?? "").trim();
-              const neededDateVal = String(payload.needed_date ?? "").trim();
               const periodModeVal = String(payload.period_mode ?? "").trim();
               const periodStartVal = String(payload.period_start ?? "").trim();
               const periodEndVal = String(payload.period_end ?? "").trim();
@@ -1043,6 +1262,7 @@ export default function DtoTicketDetailPage() {
                 "data_columns",
                 "task_category",
                 "end_user",
+                "requester_role",
               ]);
 
               const supportingEntries = Object.entries(payload).filter(
@@ -1050,12 +1270,25 @@ export default function DtoTicketDetailPage() {
                   !handledKeys.has(k) && v !== "" && v !== undefined && v !== null
               );
 
-              const priorityBadgeClass =
-                priorityVal === "Tinggi"
-                  ? "bg-[var(--st-rev-bg)] border-[var(--st-rev-border)] text-[var(--st-rev-text)]"
-                  : priorityVal === "Sedang"
-                  ? "bg-[var(--st-uat-bg)] border-[var(--st-uat-border)] text-[var(--st-uat-text)]"
-                  : "bg-[var(--st-prog-bg)] border-[var(--st-prog-border)] text-[var(--st-prog-text)]";
+              const metadataEntries: Array<{ key: string; label: string; value: unknown }> = [
+                ...(periodDisplay
+                  ? [{ key: "period_display", label: "Periode Data", value: periodDisplay }]
+                  : []),
+                ...supportingEntries.map(([k, v]) => ({
+                  key: k,
+                  label: getFormPayloadLabel(k),
+                  value: v,
+                })),
+              ];
+
+              const attachments = parseAttachments(ticket.attachment_url, ticket.attachment_name);
+              const { heroHeadline, blocks } = splitAdaptiveTicketText(
+                goalVal,
+                detailNotesVal,
+                ticket.title
+              );
+              const hasDetailBody =
+                blocks.length > 0 || Boolean(priorityReasonVal) || attachments.length > 0;
 
               const itemListTitle =
                 dashboardRows.length > 0
@@ -1069,99 +1302,121 @@ export default function DtoTicketDetailPage() {
 
               return (
                 <section className="rounded-2xl overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-sm">
-                  {/* Bagian Atas: Hero Banner Biru Tua */}
-                  <div
-                    className="p-5 sm:p-6 space-y-4 text-white"
-                    style={{
-                      background: "var(--hero-bg)",
-                    }}
-                  >
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      {ticket.form_type && (
-                        <span className="px-3 py-1 rounded-full bg-white/15 border border-white/20 text-white font-semibold">
-                          {ticket.form_type}
-                        </span>
-                      )}
-                      {priorityVal && (
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-semibold ${priorityBadgeClass}`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                          Prioritas: {priorityVal}
-                        </span>
-                      )}
-                      {neededDateVal && (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/10 text-[#e2eef8] font-medium">
-                          <Calendar className="w-3.5 h-3.5" />
-                          {neededDateVal}
-                        </span>
-                      )}
-                      {periodDisplay && (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/10 text-[#e2eef8] font-medium">
-                          Periode: {periodDisplay}
-                        </span>
-                      )}
-                      {parseAttachments(ticket.attachment_url, ticket.attachment_name).map((att, idx) => (
-                        <a
-                          key={`${att.url}-${idx}`}
-                          href={att.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/15 text-[#b3cfe5] font-semibold hover:text-white hover:underline"
-                        >
-                          <Paperclip className="w-3.5 h-3.5" />
-                          {att.name}
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ))}
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#9cc2e0]">
-                        Tujuan &amp; Keputusan Utama
-                      </p>
-                      <p className="text-lg sm:text-xl font-bold text-white leading-snug whitespace-pre-wrap">
-                        {goalVal || detailNotesVal || ticket.title}
-                      </p>
-                      {priorityReasonVal && (
-                        <p className="text-xs sm:text-sm text-[#cbdff0] leading-relaxed whitespace-pre-wrap">
-                          Urgensi: {priorityReasonVal}
-                        </p>
-                      )}
-                      {goalVal && detailNotesVal && (
-                        <p className="text-xs sm:text-sm text-[#cbdff0] leading-relaxed whitespace-pre-wrap pt-1">
-                          {detailNotesVal}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Bagian Tengah: Strip Metadata dengan Pemisah Vertikal */}
-                  {supportingEntries.length > 0 && (
+                  {/* Bagian Atas: Pita Pastel Tujuan & Keputusan Utama (Opsi 3) */}
+                  {heroHeadline && (
                     <div
-                      className={`bg-[var(--bg-surface-2)] border-b border-[var(--border-subtle)] grid divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)] ${
-                        supportingEntries.length === 1
+                      className={`p-5 sm:p-6 bg-gradient-to-br from-[var(--st-prog-bg)]/80 via-[var(--bg-surface-2)] to-[var(--bg-surface)] space-y-2 ${
+                        hasDetailBody || metadataEntries.length > 0 || totalItems > 0
+                          ? "border-b border-[var(--border-subtle)]"
+                          : ""
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-bold uppercase tracking-wider">
+                        <Target className="w-3 h-3" />
+                        Tujuan &amp; Keputusan Utama
+                      </span>
+                      <p className="text-lg sm:text-xl font-bold text-[var(--text-main)] leading-snug whitespace-pre-wrap">
+                        {heroHeadline}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Bagian Isi Adaptif: Paragraf / Bullet List + Lampiran */}
+                  {hasDetailBody && (
+                    <div
+                      className={`p-5 sm:p-6 space-y-4 ${
+                        metadataEntries.length > 0 || totalItems > 0
+                          ? "border-b border-[var(--border-subtle)]"
+                          : ""
+                      }`}
+                    >
+                      {priorityReasonVal && (
+                        <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed whitespace-pre-wrap">
+                          <strong className="text-[var(--text-main)]">Urgensi:</strong>{" "}
+                          {priorityReasonVal}
+                        </p>
+                      )}
+
+                      {blocks.length > 0 && (
+                        <div className="space-y-2.5">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-subtle)]">
+                            {heroHeadline ? "Rincian & Catatan" : "Tujuan & Keputusan Utama"}
+                          </p>
+                          <div className="space-y-3">
+                            {blocks.map((block, idx) =>
+                              block.type === "list" ? (
+                                <ul
+                                  key={idx}
+                                  className="list-disc pl-5 space-y-2 text-sm text-[var(--text-main)] leading-relaxed"
+                                >
+                                  {block.items.map((item, itemIdx) => (
+                                    <li key={itemIdx} className="whitespace-pre-wrap">
+                                      {item}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p
+                                  key={idx}
+                                  className="text-sm text-[var(--text-main)] leading-relaxed whitespace-pre-wrap"
+                                >
+                                  {block.text}
+                                </p>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {attachments.length > 0 && (
+                        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-subtle)] mr-1">
+                            Lampiran
+                          </span>
+                          {attachments.map((att, idx) => (
+                            <a
+                              key={`${att.url}-${idx}`}
+                              href={att.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--accent-bright)] hover:border-[var(--accent)] hover:underline transition"
+                            >
+                              <Paperclip className="w-3.5 h-3.5" />
+                              {att.name}
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bagian Tengah: Strip Metadata dengan Pemisah Vertikal & Horizontal */}
+                  {metadataEntries.length > 0 && (
+                    <div
+                      className={`bg-[var(--border-subtle)] gap-px border-b border-[var(--border-subtle)] grid ${
+                        metadataEntries.length === 1
                           ? "grid-cols-1"
-                          : supportingEntries.length === 2
+                          : metadataEntries.length === 2 || metadataEntries.length === 4
                           ? "grid-cols-1 sm:grid-cols-2"
                           : "grid-cols-1 sm:grid-cols-3"
                       }`}
                     >
-                      {supportingEntries.map(([k, v]) => (
-                        <div key={k} className="px-5 py-3.5 space-y-0.5">
+                      {metadataEntries.map(({ key, label, value }) => (
+                        <div key={key} className="bg-[var(--bg-surface-2)] px-5 py-3.5 space-y-0.5">
                           <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-subtle)]">
-                            {getFormPayloadLabel(k)}
+                            {label}
                           </p>
                           <p className="text-xs sm:text-sm font-bold text-[var(--text-main)] whitespace-pre-wrap">
-                            {Array.isArray(v)
-                              ? v
+                            {Array.isArray(value)
+                              ? value
                                   .map((item) =>
                                     typeof item === "object" && item !== null
                                       ? Object.values(item).filter(Boolean).join(" — ")
                                       : String(item)
                                   )
                                   .join(", ")
-                              : String(v)}
+                              : String(value)}
                           </p>
                         </div>
                       ))}
@@ -1270,11 +1525,9 @@ export default function DtoTicketDetailPage() {
                   <h2 className="text-sm font-bold tracking-[-0.01em] text-[var(--text-main)]">
                     Reminder Pengerjaan
                   </h2>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--sec-amber-soft)] border border-[var(--sec-amber-border)] text-[11px] font-mono font-semibold tabular-nums text-[var(--sec-amber-text)]">
-                    {workTasks.length} poin
-                  </span>
                 </div>
-                <div className="flex items-center gap-3">
+
+                <div className="flex flex-wrap items-center gap-2">
                   {ticket.source_type === "INTERNAL_TASK" && ticket.status === "REVISION" && (
                     <button
                       type="button"
@@ -1285,138 +1538,221 @@ export default function DtoTicketDetailPage() {
                       Selesai (Update / Maintenance) ✓
                     </button>
                   )}
+
+                  {reminderMode === "VIEW" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={openAddReminder}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Tambah
+                      </button>
+                      {workTasks.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={openBulkEditReminders}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] transition"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-[var(--accent-bright)]" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={openDeleteReminders}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--st-rev-bg)] border border-[var(--st-rev-border)] text-xs font-semibold text-[var(--st-rev-text)] hover:brightness-95 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+
+                  {reminderMode === "ADD" && (
+                    <button
+                      type="button"
+                      disabled={savingReminders}
+                      onClick={cancelReminderMode}
+                      className="px-3 py-1.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                    >
+                      Batal
+                    </button>
+                  )}
+
+                  {reminderMode === "EDIT" && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={savingReminders}
+                        onClick={cancelReminderMode}
+                        className="px-3 py-1.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingReminders}
+                        onClick={handleSaveBulkEditReminders}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-xs font-semibold text-[var(--st-done-text)] hover:brightness-110 disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        {savingReminders ? "Menyimpan..." : "Simpan"}
+                      </button>
+                    </>
+                  )}
+
+                  {reminderMode === "DELETE" && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={savingReminders}
+                        onClick={cancelReminderMode}
+                        className="px-3 py-1.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingReminders || selectedDeleteTaskIds.size === 0}
+                        onClick={handleConfirmDeleteReminders}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--cta-reject-bg)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-45"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {savingReminders
+                          ? "Menghapus..."
+                          : `Hapus (${selectedDeleteTaskIds.size})`}
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
+
+              {reminderMode === "ADD" && (
+                <form
+                  onSubmit={handleAddTask}
+                  className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] p-3 space-y-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={newTaskInputRef}
+                      type="text"
+                      autoFocus
+                      aria-label="Tambah reminder pengerjaan"
+                      value={newTaskTitle}
+                      onChange={(e) => {
+                        setNewTaskTitle(e.target.value);
+                        if (newTaskError) setNewTaskError("");
+                      }}
+                      placeholder="Tulis catatan / reminder baru..."
+                      className="flex-1 min-w-0 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-1.5 text-xs sm:text-sm text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingReminders}
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50 shrink-0"
+                    >
+                      {savingReminders ? "Menyimpan..." : "Simpan"}
+                    </button>
+                  </div>
+                  {newTaskError && (
+                    <p role="alert" className="text-[11px] font-medium text-[var(--text-danger)]">
+                      {newTaskError}
+                    </p>
+                  )}
+                </form>
+              )}
+
+              {reminderMode === "DELETE" && workTasks.length > 0 && (
+                <p className="text-xs text-[var(--st-rev-text)]">
+                  Klik card reminder yang ingin dihapus, lalu tekan tombol <strong>Hapus</strong> di kanan atas.
+                </p>
+              )}
+
+              {reminderError && (
+                <p role="alert" className="text-xs font-medium text-[var(--text-danger)]">
+                  {reminderError}
+                </p>
+              )}
 
               {workTasks.length === 0 ? (
                 <p className="py-2 text-xs text-[var(--text-muted)]">Belum ada reminder pengerjaan.</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {workTasks.map((w, idx) => {
-                    const isEditing = editingTaskId === w.task_id;
+                    const isOddLast =
+                      workTasks.length % 2 === 1 && idx === workTasks.length - 1;
+                    const spanClass = isOddLast ? "sm:col-span-2" : "";
+
+                    if (reminderMode === "EDIT") {
+                      return (
+                        <div
+                          key={w.task_id}
+                          className={`rounded-xl border border-[var(--sec-amber-border)] bg-[var(--bg-surface)] p-3.5 shadow-sm focus-within:ring-2 focus-within:ring-[var(--sec-amber-solid)]/35 focus-within:border-[var(--sec-amber-solid)] transition ${spanClass}`}
+                        >
+                          <textarea
+                            ref={autoResizeTextarea}
+                            rows={1}
+                            aria-label={`Edit reminder ${idx + 1}`}
+                            value={reminderDrafts[w.task_id] ?? ""}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setReminderDrafts((prev) => ({ ...prev, [w.task_id]: val }));
+                              if (reminderError) setReminderError("");
+                              autoResizeTextarea(e.currentTarget);
+                            }}
+                            className="block w-full bg-transparent text-xs sm:text-sm text-[var(--text-main)] leading-relaxed focus:outline-none resize-none overflow-hidden"
+                          />
+                        </div>
+                      );
+                    }
+
+                    if (reminderMode === "DELETE") {
+                      const selected = selectedDeleteTaskIds.has(w.task_id);
+                      return (
+                        <button
+                          key={w.task_id}
+                          type="button"
+                          onClick={() => toggleDeleteTaskId(w.task_id)}
+                          aria-pressed={selected}
+                          className={`relative text-left rounded-xl border p-3.5 transition cursor-pointer ${spanClass} ${
+                            selected
+                              ? "border-[var(--st-rev-border)] bg-[var(--st-rev-bg)] ring-2 ring-[var(--cta-reject-bg)]/40"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] hover:border-[var(--st-rev-border)]"
+                          }`}
+                        >
+                          <p className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed pr-7">
+                            {w.title}
+                          </p>
+                          <span
+                            className={`absolute top-3 right-3 w-5 h-5 rounded-md border flex items-center justify-center ${
+                              selected
+                                ? "bg-[var(--cta-reject-bg)] border-[var(--cta-reject-bg)] text-white"
+                                : "bg-[var(--bg-surface)] border-[var(--border-strong)] text-transparent"
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                          </span>
+                        </button>
+                      );
+                    }
+
                     return (
                       <div
                         key={w.task_id}
-                        className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 space-y-2"
+                        className={`rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 ${spanClass}`}
                       >
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                            <span className="px-2 py-0.5 rounded-md bg-[var(--sec-amber-soft)] border border-[var(--sec-amber-border)] text-[11px] font-mono font-bold text-[var(--sec-amber-text)] shrink-0 mt-0.5">
-                              {String(idx + 1).padStart(2, "0")}
-                            </span>
-                            {isEditing ? (
-                              <input
-                                type="text"
-                                aria-label={`Edit reminder ${idx + 1}`}
-                                autoFocus
-                                value={editingTaskTitle}
-                                onChange={(e) => {
-                                  setEditingTaskTitle(e.target.value);
-                                  if (editingTaskError) setEditingTaskError("");
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    handleSaveEditTask(w.task_id);
-                                  } else if (e.key === "Escape") {
-                                    cancelEditTask();
-                                  }
-                                }}
-                                className="flex-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--accent)] px-2.5 py-1 text-xs sm:text-sm text-[var(--text-main)] focus:outline-none min-w-0"
-                              />
-                            ) : (
-                              <p className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed">
-                                {w.title}
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            {isEditing ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={savingTaskEdit}
-                                  onClick={() => handleSaveEditTask(w.task_id)}
-                                  aria-label="Simpan edit reminder"
-                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg bg-[var(--st-done-bg)] border border-[var(--st-done-border)] text-[var(--st-done-text)] hover:brightness-110 disabled:opacity-50"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={savingTaskEdit}
-                                  onClick={cancelEditTask}
-                                  aria-label="Batal edit reminder"
-                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => startEditTask(w.task_id, w.title)}
-                                  aria-label={`Edit reminder ${w.title}`}
-                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--accent-bright)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteTask(w.task_id)}
-                                  aria-label={`Hapus reminder ${w.title}`}
-                                  className="min-w-8 min-h-8 inline-flex items-center justify-center rounded-lg text-[var(--text-subtle)] hover:text-[var(--text-danger)] sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        {isEditing && editingTaskError && (
-                          <p role="alert" className="text-[11px] font-medium text-[var(--text-danger)] pl-8">
-                            {editingTaskError}
-                          </p>
-                        )}
+                        <p className="text-xs sm:text-sm text-[var(--text-main)] leading-relaxed">
+                          {w.title}
+                        </p>
                       </div>
                     );
                   })}
                 </div>
               )}
-
-              <form
-                onSubmit={handleAddTask}
-                className="space-y-1.5 pt-2.5 border-t border-[var(--border-subtle)]"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Plus className="w-3.5 h-3.5 text-[var(--text-subtle)] shrink-0" />
-                  <input
-                    ref={newTaskInputRef}
-                    type="text"
-                    aria-label="Tambah reminder pengerjaan"
-                    value={newTaskTitle}
-                    onChange={(e) => {
-                      setNewTaskTitle(e.target.value);
-                      if (newTaskError) setNewTaskError("");
-                    }}
-                    placeholder="Tambah catatan / reminder baru..."
-                    className="flex-1 bg-transparent text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)] focus:outline-none min-w-0"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] shrink-0"
-                  >
-                    Tambah
-                  </button>
-                </div>
-                {newTaskError && (
-                  <p role="alert" className="text-[11px] font-medium text-[var(--text-danger)] pl-6">
-                    {newTaskError}
-                  </p>
-                )}
-              </form>
             </section>
 
             {(ticket.status === "IN_PROGRESS" || ticket.status === "REVISION") &&
@@ -1833,6 +2169,14 @@ export default function DtoTicketDetailPage() {
                   <span className="text-[var(--text-subtle)]">Pemohon</span>
                   <strong className="text-[var(--text-main)] text-right">{ticket.requester_name}</strong>
                 </div>
+                {String(ticket.form_payload?.requester_role ?? "").trim() && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[var(--text-subtle)]">Jabatan</span>
+                    <span className="font-medium text-[var(--text-main)] text-right">
+                      {String(ticket.form_payload?.requester_role).trim()}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[var(--text-subtle)]">No. WhatsApp</span>
                   <span className="font-mono font-medium text-[var(--text-main)] text-right">
@@ -1946,61 +2290,122 @@ export default function DtoTicketDetailPage() {
               {logs.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">Belum ada aktivitas tercatat.</p>
               ) : (
-                <ol className="relative border-l border-[var(--sec-violet-border)] ml-2 space-y-3.5 pl-4">
+                <ol className="relative border-l border-[var(--sec-violet-border)] ml-2 space-y-3 pl-4">
                   {[...logs].reverse().map((l) => (
                     <li key={l.log_id} className="relative text-xs">
                       <span className="w-2 h-2 rounded-full bg-[var(--sec-violet-solid)] absolute -left-[21px] top-1.5" />
-                      <p className="font-semibold text-[var(--text-main)]">{l.actor_name}</p>
-                      <p className="text-[var(--text-muted)]">{l.note || l.action}</p>
-                      <p className="text-[10px] text-[var(--text-subtle)] mt-0.5">
-                        {new Date(l.created_at).toLocaleString("id-ID")}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="font-semibold text-[var(--text-main)]">{l.actor_name}</p>
+                        <span
+                          title={new Date(l.created_at).toLocaleString("id-ID")}
+                          className="text-[10px] font-mono text-[var(--text-subtle)] shrink-0"
+                        >
+                          {formatShortTimestampId(l.created_at)}
+                        </span>
+                      </div>
+                      <p className="text-[var(--text-muted)] mt-0.5 leading-snug">
+                        {l.note || l.action}
                       </p>
                     </li>
                   ))}
                 </ol>
               )}
 
-              <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Respon Time
-                </p>
-                <div className="space-y-2">
-                  {computeTicketResponseTimes(ticket, logs).map((metric) => {
-                    const startLabel = formatShortTimestampId(metric.startAt);
-                    const endLabel = formatShortTimestampId(metric.endAt);
-                    const subline =
-                      metric.status === "DONE" && startLabel && endLabel
-                        ? `${startLabel} → ${endLabel}${metric.note ? ` • ${metric.note}` : ""}`
-                        : metric.note || "";
-                    return (
-                      <div
-                        key={metric.key}
-                        className="rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-[var(--text-main)]">
-                            {metric.label}
-                          </span>
-                          <span
-                            className={`font-mono text-xs font-bold shrink-0 ${
-                              metric.status === "DONE"
-                                ? "text-[var(--accent-bright)]"
-                                : "text-[var(--text-muted)]"
+              {(() => {
+                const metrics = computeTicketResponseTimes(ticket, logs);
+                const doneMetrics = metrics.filter(
+                  (m) => m.status === "DONE" && m.durationMs !== null
+                );
+                const totalDoneMs = doneMetrics.reduce(
+                  (acc, m) => acc + (m.durationMs ?? 0),
+                  0
+                );
+
+                return (
+                  <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Respon Time
+                      </p>
+                      {doneMetrics.length > 0 && (
+                        <span className="text-[11px] font-mono font-bold text-[var(--accent-bright)]">
+                          Total {formatDurationId(totalDoneMs)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-3">
+                      {metrics.map((metric, idx) => {
+                        const isLast = idx === metrics.length - 1;
+                        const isDone = metric.status === "DONE";
+                        const isActive = metric.status === "PENDING" && Boolean(metric.startAt);
+                        const startLabel = formatShortTimestampId(metric.startAt);
+                        const endLabel = formatShortTimestampId(metric.endAt);
+                        const subline =
+                          isDone && startLabel && endLabel
+                            ? `${startLabel} → ${endLabel}${metric.note ? ` • ${metric.note}` : ""}`
+                            : metric.note || "";
+
+                        return (
+                          <div
+                            key={metric.key}
+                            className={`relative flex items-start gap-3 ${
+                              !isDone && !isActive ? "opacity-60" : ""
                             }`}
                           >
-                            {metric.durationText}
-                          </span>
-                        </div>
-                        {subline && (
-                          <p className="text-[10px] text-[var(--text-subtle)] mt-0.5">
-                            {subline}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                            {!isLast && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-[9.5px] top-6 -bottom-2.5 w-px bg-[var(--border-subtle)]"
+                              />
+                            )}
+
+                            <div className="pt-0.5 z-10 shrink-0">
+                              {isDone ? (
+                                <span className="w-5 h-5 rounded-full bg-[var(--sec-emerald-solid)] text-[var(--sec-emerald-ink)] flex items-center justify-center shadow-sm">
+                                  <Check className="w-3 h-3 stroke-[3]" />
+                                </span>
+                              ) : isActive ? (
+                                <span className="w-5 h-5 rounded-full bg-[var(--st-prog-bg)] border border-[var(--st-prog-border)] flex items-center justify-center">
+                                  <span className="w-2 h-2 rounded-full bg-[var(--st-prog-dot)]" />
+                                </span>
+                              ) : (
+                                <span className="w-5 h-5 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] flex items-center justify-center">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-subtle)]/50" />
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-[var(--text-main)]">
+                                  {metric.label}
+                                </span>
+                                <span
+                                  className={
+                                    isDone
+                                      ? "px-2 py-0.5 rounded-md bg-[var(--sec-emerald-solid)] text-[var(--sec-emerald-ink)] font-mono text-[11px] font-bold shrink-0 shadow-sm"
+                                      : isActive
+                                      ? "px-2 py-0.5 rounded-md bg-[var(--st-prog-bg)] border border-[var(--st-prog-border)] text-[var(--st-prog-text)] text-[11px] font-semibold shrink-0"
+                                      : "text-[11px] font-mono text-[var(--text-subtle)] shrink-0"
+                                  }
+                                >
+                                  {metric.durationText}
+                                </span>
+                              </div>
+                              {subline && (
+                                <p className="text-[10px] font-mono text-[var(--text-subtle)] mt-0.5">
+                                  {subline}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </section>
           </aside>
         </div>
@@ -2168,6 +2573,30 @@ export default function DtoTicketDetailPage() {
               </div>
             </div>
           </div>
+
+          {(ticket.form_type || headerPriority || headerNeededDate) && (
+            <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-white/15 text-xs">
+              {ticket.form_type && (
+                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-white font-semibold">
+                  {ticket.form_type}
+                </span>
+              )}
+              {headerPriority && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold ${headerPriorityBadgeClass}`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                  Prioritas: {headerPriority}
+                </span>
+              )}
+              {headerNeededDate && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0a1931]/65 border border-white/15 text-[#e2eef8] font-medium">
+                  <Calendar className="w-3.5 h-3.5" />
+                  {headerNeededDate}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 

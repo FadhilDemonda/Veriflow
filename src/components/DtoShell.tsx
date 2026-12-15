@@ -34,6 +34,7 @@ interface DtoShellProps {
   user: PublicDtoUser;
   tickets: TicketSummary[];
   breadcrumb: string;
+  lockViewport?: boolean;
   children: ReactNode;
 }
 
@@ -260,7 +261,13 @@ function getRequestTypeIcon(t: TicketSummary) {
   }
 }
 
-export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps) {
+export function DtoShell({
+  user,
+  tickets,
+  breadcrumb,
+  lockViewport = false,
+  children,
+}: DtoShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [shortcutQuery, setShortcutQuery] = useState("");
@@ -397,26 +404,35 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
     year: "numeric",
   }).format(new Date());
 
-  const renderSidebarContent = (shortcutsRef: React.RefObject<HTMLDivElement | null>) => (
-    <div className="flex flex-col h-full p-4 gap-4 overflow-hidden">
+  const renderSidebarContent = (
+    shortcutsRef: React.RefObject<HTMLDivElement | null>,
+    showLogo: boolean
+  ) => (
+    <div
+      className={`flex flex-col h-full gap-4 overflow-hidden ${
+        showLogo ? "p-4" : "pt-5 px-4 pb-4"
+      }`}
+    >
       <div className="flex flex-col flex-1 min-h-0 gap-5">
-        <div className="flex items-center justify-between px-1 shrink-0">
-          <Link href="/dto" className="flex items-center gap-2.5">
-            <RuangDtoLogo className="w-8 h-8 shrink-0" />
-            <div>
-              <p className="text-sm font-bold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
-              <p className="text-[11px] text-[var(--sb-muted)]">Workspace Tim</p>
-            </div>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setMobileOpen(false)}
-            aria-label="Tutup menu"
-            className="lg:hidden p-1.5 rounded-lg text-[var(--sb-muted)] hover:text-[var(--sb-text)]"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        {showLogo && (
+          <div className="flex items-center justify-between px-1 shrink-0">
+            <Link href="/dto" className="flex items-center gap-2.5">
+              <RuangDtoLogo className="w-8 h-8 shrink-0" />
+              <div>
+                <p className="text-sm font-bold text-[var(--sb-text)] leading-tight">Ruang DTO</p>
+                <p className="text-[11px] text-[var(--sb-muted)]">Workspace Tim</p>
+              </div>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Tutup menu"
+              className="lg:hidden p-1.5 rounded-lg text-[var(--sb-muted)] hover:text-[var(--sb-text)]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        )}
 
         <SidebarNav
           pathname={pathname}
@@ -428,7 +444,7 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
         <div className="flex flex-col flex-1 min-h-0 gap-2.5">
           <div className="px-1 flex items-center justify-between gap-1 shrink-0">
             <span className="text-[11px] font-semibold tracking-wider text-[var(--sb-subtle)] truncate">
-              PINTASAN REQUEST
+              REQUEST
             </span>
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -579,13 +595,24 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
   );
 
   return (
-    <div className="min-h-screen flex">
+    <div className={lockViewport ? "min-h-screen md:h-dvh md:overflow-hidden flex" : "min-h-screen flex"}>
       {/* Desktop Sidebar */}
-      <aside
-        style={{ background: "var(--sb-bg)" }}
-        className="hidden lg:block w-64 shrink-0 border-r border-[var(--sb-border)] sticky top-0 h-screen"
-      >
-        {renderSidebarContent(desktopShortcutsWrapRef)}
+      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 sticky top-0 h-screen">
+        <div className="h-[61px] px-5 flex items-center shrink-0">
+          <Link href="/dto" className="flex items-center gap-2.5">
+            <RuangDtoLogo variant="brand" className="w-8 h-8 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-[var(--text-main)] leading-tight">Ruang DTO</p>
+              <p className="text-[11px] text-[var(--text-subtle)]">Workspace Tim</p>
+            </div>
+          </Link>
+        </div>
+        <div
+          style={{ background: "var(--sb-bg)" }}
+          className="flex-1 min-h-0 rounded-tr-[32px] border-t border-r border-[var(--sb-border)] shadow-lg overflow-hidden"
+        >
+          {renderSidebarContent(desktopShortcutsWrapRef, false)}
+        </div>
       </aside>
 
       {/* Mobile Drawer */}
@@ -604,14 +631,20 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
             style={{ background: "var(--sb-bg)" }}
             className="relative w-72 max-w-[85vw] border-r border-[var(--sb-border)] h-full z-10 focus:outline-none"
           >
-            {renderSidebarContent(mobileShortcutsWrapRef)}
+            {renderSidebarContent(mobileShortcutsWrapRef, true)}
           </aside>
         </div>
       )}
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-transparent backdrop-blur-md px-4 sm:px-7 py-3.5 flex items-center justify-between gap-4">
+      <div
+        className={
+          lockViewport
+            ? "flex-1 min-w-0 flex flex-col md:min-h-0 md:overflow-hidden"
+            : "flex-1 min-w-0 flex flex-col"
+        }
+      >
+        <header className="shrink-0 min-h-[61px] sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-transparent backdrop-blur-md px-4 sm:px-7 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -642,7 +675,13 @@ export function DtoShell({ user, tickets, breadcrumb, children }: DtoShellProps)
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-7 py-6 sm:py-8 max-w-7xl w-full mx-auto">
+        <main
+          className={
+            lockViewport
+              ? "flex-1 px-4 sm:px-7 py-4 sm:py-5 max-w-7xl w-full mx-auto md:min-h-0 md:flex md:flex-col md:overflow-hidden"
+              : "flex-1 px-4 sm:px-7 py-6 sm:py-8 max-w-7xl w-full mx-auto"
+          }
+        >
           {children}
         </main>
       </div>
