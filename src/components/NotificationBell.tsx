@@ -17,6 +17,43 @@ import {
 } from "lucide-react";
 import type { NotificationType, UserNotification } from "@/types/domain";
 
+const FAVICON_SVG_INNER = `<rect width="64" height="64" rx="13" fill="#0a1931"/><g transform="translate(4 13) scale(.875)"><path fill="#f6fafd" d="M6 4h38L27 25l-6-6q-1-1-2 0l-5 5 11 11q2 2 4 0l22-25 12-1v6a7 7 0 0 0 0 14v7a5 5 0 0 1-5 5H6a5 5 0 0 1-5-5v-7a7 7 0 0 0 0-14V9a5 5 0 0 1 5-5Z"/><path fill="#9bd4ff" d="M50 2h10a3 3 0 0 1 3 3v2L46 9q-2 0-1-2l3-4q1-1 2-1Z"/></g>`;
+
+const BASE_FAVICON_SVG = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${FAVICON_SVG_INNER}</svg>`
+)}`;
+
+const BADGE_FAVICON_SVG = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${FAVICON_SVG_INNER}<circle cx="50" cy="14" r="12" fill="#ef4444" stroke="#ffffff" stroke-width="3"/></svg>`
+)}`;
+
+function applyTabNotificationBadge(unreadCount: number) {
+  const href = unreadCount > 0 ? BADGE_FAVICON_SVG : BASE_FAVICON_SVG;
+  const links = document.querySelectorAll<HTMLLinkElement>(
+    'link[rel="icon"], link[rel="shortcut icon"]'
+  );
+  if (links.length > 0) {
+    links.forEach((link) => {
+      link.type = "image/svg+xml";
+      link.href = href;
+    });
+  } else {
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.type = "image/svg+xml";
+    link.href = href;
+    document.head.appendChild(link);
+  }
+
+  const cleanTitle = document.title.replace(/^\(\d+\+?\)\s*/, "");
+  if (unreadCount > 0) {
+    const label = unreadCount > 99 ? "99+" : String(unreadCount);
+    document.title = `(${label}) ${cleanTitle}`;
+  } else {
+    document.title = cleanTitle;
+  }
+}
+
 function formatRelativeTime(iso: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
@@ -147,6 +184,13 @@ export function NotificationBell() {
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [fetchNotifications]);
+
+  useEffect(() => {
+    applyTabNotificationBadge(unreadCount);
+    return () => {
+      applyTabNotificationBadge(0);
+    };
+  }, [unreadCount]);
 
   useEffect(() => {
     if (!open) return;
