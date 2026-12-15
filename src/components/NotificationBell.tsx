@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -360,48 +361,53 @@ export function NotificationBell() {
         </div>
       )}
 
-      {toastNotif && (() => {
-        const { Icon, wrap } = getTypeStyle(toastNotif.type);
-        return (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-4 inset-x-3 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-96 z-50 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3.5 flex items-start gap-3"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                const target = toastNotif;
-                setToastNotif(null);
-                handleItemClick(target);
-              }}
-              className="flex-1 min-w-0 flex items-start gap-3 text-left"
-            >
-              <span
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${wrap}`}
+      {toastNotif &&
+        typeof document !== "undefined" &&
+        createPortal(
+          (() => {
+            const { Icon, wrap } = getTypeStyle(toastNotif.type);
+            return (
+              <div
+                role="status"
+                aria-live="polite"
+                className="fixed top-4 inset-x-3 sm:inset-x-auto sm:top-5 sm:right-5 sm:w-96 z-50 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3.5 flex items-start gap-3"
               >
-                <Icon className="w-4 h-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-[var(--text-main)] truncate">
-                  {toastNotif.title}
-                </p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
-                  {toastNotif.message}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = toastNotif;
+                    setToastNotif(null);
+                    handleItemClick(target);
+                  }}
+                  className="flex-1 min-w-0 flex items-start gap-3 text-left"
+                >
+                  <span
+                    className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${wrap}`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[var(--text-main)] truncate">
+                      {toastNotif.title}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
+                      {toastNotif.message}
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Tutup notifikasi"
+                  onClick={() => setToastNotif(null)}
+                  className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)] shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
-            </button>
-            <button
-              type="button"
-              aria-label="Tutup notifikasi"
-              onClick={() => setToastNotif(null)}
-              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)] shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        );
-      })()}
+            );
+          })(),
+          document.body
+        )}
     </div>
   );
 }

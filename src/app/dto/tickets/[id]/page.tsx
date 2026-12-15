@@ -28,6 +28,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
+import { parseAttachments } from "@/lib/upload-validation";
 import { EditRequestModal } from "@/components/EditRequestModal";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MultiLinkInput } from "@/components/MultiLinkInput";
@@ -1100,18 +1101,19 @@ export default function DtoTicketDetailPage() {
                           Periode: {periodDisplay}
                         </span>
                       )}
-                      {ticket.attachment_url && (
+                      {parseAttachments(ticket.attachment_url, ticket.attachment_name).map((att, idx) => (
                         <a
-                          href={ticket.attachment_url}
+                          key={`${att.url}-${idx}`}
+                          href={att.url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0a1931]/75 border border-white/15 text-[#b3cfe5] font-semibold hover:text-white hover:underline"
                         >
                           <Paperclip className="w-3.5 h-3.5" />
-                          {ticket.attachment_name || "Lihat Lampiran"}
+                          {att.name}
                           <ExternalLink className="w-3 h-3" />
                         </a>
-                      )}
+                      ))}
                     </div>
 
                     <div className="space-y-1.5">

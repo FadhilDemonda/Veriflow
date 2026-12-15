@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
+import { moveAttachmentsToTicketFolder } from "@/lib/drive-client";
 import { shouldNotifyPicAssignment } from "@/lib/notifications";
 import { getMasterFormConfig } from "@/lib/master-data";
 import { getWorkTypeForFormType, summarizeFormPayload } from "@/lib/form-templates";
@@ -98,6 +99,14 @@ export async function POST(req: Request) {
       date_str: parsed.data.date_str,
       status: initialStatus,
     });
+
+    if (ticket.attachment_url) {
+      try {
+        await moveAttachmentsToTicketFolder(ticket.attachment_url, ticket.ticket_id);
+      } catch (moveErr) {
+        console.warn("Gagal memindahkan lampiran ke folder tiket di Drive:", moveErr);
+      }
+    }
 
     await repo.appendLog({
       ticket_id: ticket.ticket_id,

@@ -17,10 +17,19 @@ import {
   Send,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ModernSelect } from "@/components/ModernSelect";
 import { copyToClipboard } from "@/lib/clipboard";
+import {
+  MAX_ATTACHMENTS_PER_TICKET,
+  UPLOAD_ACCEPT_ATTR,
+  parseAttachments,
+  serializeAttachments,
+  validateUploadMeta,
+  type AttachmentItem,
+} from "@/lib/upload-validation";
 import {
   DATA_FORMAT_OPTIONS,
   DATA_PURPOSE_OPTIONS,
@@ -149,9 +158,10 @@ export default function PublicRequestFormPage() {
   const [priority, setPriority] = useState<string>("Sedang");
   const [priorityReason, setPriorityReason] = useState("");
   const [neededDate, setNeededDate] = useState(() => getDefaultNeededDate("Sedang"));
-  const [attachmentUrl, setAttachmentUrl] = useState("");
-  const [attachmentName, setAttachmentName] = useState("");
+  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [manualAttachmentUrl, setManualAttachmentUrl] = useState("");
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState("");
 
   // Rincian Dashboard
   const [dashboardRows, setDashboardRows] = useState<DashboardScopeRow[]>([
@@ -309,8 +319,8 @@ export default function PublicRequestFormPage() {
     setPriority("Sedang");
     setPriorityReason("");
     setNeededDate(getDefaultNeededDate("Sedang"));
-    setAttachmentUrl("");
-    setAttachmentName("");
+    setAttachments([]);
+    setManualAttachmentUrl("");
     setDashboardRows([{ scope: "", insight: "" }]);
     setDashboardPeriod("");
     setDashboardAccess("");
@@ -355,25 +365,58 @@ export default function PublicRequestFormPage() {
   }
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    if (attachments.length + files.length > MAX_ATTACHMENTS_PER_TICKET) {
+      setError(`Maksimal ${MAX_ATTACHMENTS_PER_TICKET} file lampiran per permintaan.`);
+      e.target.value = "";
+      return;
+    }
+
+    for (const file of files) {
+      const check = validateUploadMeta({
+        name: file.name,
+        size: file.size,
+        mimeType: file.type,
+      });
+      if (!check.ok) {
+        setError(`${file.name}: ${check.error}`);
+        e.target.value = "";
+        return;
+      }
+    }
+
     setUploadingFile(true);
     setError("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/public/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Gagal mengunggah file lampiran.");
-        return;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setUploadStatusText(
+          files.length > 1 ? `Mengunggah ${i + 1}/${files.length}...` : "Mengunggah..."
+        );
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/public/upload", { method: "POST", body: fd });
+        const json = await res.json();
+        if (!res.ok) {
+          setError(`${file.name}: ${json.error || "Gagal mengunggah file lampiran."}`);
+          break;
+        }
+        setAttachments((prev) => [
+          ...prev,
+          {
+            url: json.url || json.path,
+            name: json.original_name || file.name,
+          },
+        ]);
       }
-      setAttachmentUrl(json.path || json.url);
-      setAttachmentName(json.original_name || file.name);
     } catch {
       setError("Gagal mengunggah file lampiran.");
     } finally {
+      e.target.value = "";
       setUploadingFile(false);
+      setUploadStatusText("");
     }
   }
 
@@ -457,6 +500,7 @@ export default function PublicRequestFormPage() {
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (uploadingFile) return;
     setError("");
 
     const errs = validateAll();
@@ -472,14 +516,17 @@ export default function PublicRequestFormPage() {
     }
     setFieldErrors({});
 
+    const manualItems = parseAttachments(manualAttachmentUrl);
+    const serializedAttachments = serializeAttachments([...attachments, ...manualItems]);
+
     const basePayload: Record<string, unknown> = {
       requester_role: requesterRole.trim(),
       goal: goal.trim(),
       priority,
       priority_reason: priority === "Tinggi" ? priorityReason.trim() : "",
       needed_date: neededDate || getDefaultNeededDate(priority),
-      attachment_url: attachmentUrl.trim(),
-      attachment_name: attachmentName.trim(),
+      attachment_url: serializedAttachments.attachment_url,
+      attachment_name: serializedAttachments.attachment_name,
     };
 
     if (formType === "Permintaan Dashboard") {
@@ -516,8 +563,8 @@ export default function PublicRequestFormPage() {
           unit,
           title,
           form_payload: basePayload,
-          attachment_url: attachmentUrl,
-          attachment_name: attachmentName,
+          attachment_url: serializedAttachments.attachment_url,
+          attachment_name: serializedAttachments.attachment_name,
         }),
       });
       const data = await res.json();
@@ -1086,9 +1133,15 @@ export default function PublicRequestFormPage() {
                     <div className="flex flex-col sm:flex-row gap-2.5">
                       <label className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-xs font-semibold text-[var(--text-main)] cursor-pointer hover:border-[var(--accent)] shrink-0">
                         <Upload className="w-3.5 h-3.5" />
-                        {uploadingFile ? "Mengunggah..." : "Upload File"}
+                        {uploadingFile
+                          ? uploadStatusText || "Mengunggah..."
+                          : attachments.length > 0
+                          ? "Tambah File"
+                          : "Upload File"}
                         <input
                           type="file"
+                          multiple
+                          accept={UPLOAD_ACCEPT_ATTR}
                           className="hidden"
                           onChange={handleFileUpload}
                           disabled={uploadingFile}
@@ -1096,17 +1149,41 @@ export default function PublicRequestFormPage() {
                       </label>
                       <input
                         type="text"
-                        value={attachmentUrl}
-                        onChange={(e) => setAttachmentUrl(e.target.value)}
+                        value={manualAttachmentUrl}
+                        onChange={(e) => setManualAttachmentUrl(e.target.value)}
                         placeholder="Atau tempel link Google Drive / dokumen contoh..."
                         className="flex-1 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-main)]"
                       />
                     </div>
-                    {attachmentName && (
-                      <p className="text-xs text-[var(--text-success)] mt-1.5 inline-flex items-center gap-1">
-                        <Paperclip className="w-3.5 h-3.5" />
-                        Terunggah: {attachmentName}
-                      </p>
+                    {attachments.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {attachments.map((att, idx) => (
+                          <span
+                            key={`${att.url}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs text-[var(--text-success)]"
+                          >
+                            <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                            <a
+                              href={att.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hover:underline max-w-[220px] truncate"
+                            >
+                              {att.name}
+                            </a>
+                            <button
+                              type="button"
+                              aria-label={`Hapus lampiran ${att.name}`}
+                              onClick={() =>
+                                setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-[var(--text-muted)] hover:text-[var(--text-danger)]"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
 
@@ -1671,11 +1748,15 @@ export default function PublicRequestFormPage() {
                     <div className="pt-4 border-t border-[var(--border-subtle)] flex justify-end">
                       <button
                         type="submit"
-                        disabled={submitting}
-                        className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-semibold hover:brightness-110 disabled:opacity-50 transition"
+                        disabled={submitting || uploadingFile}
+                        className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-semibold hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed transition"
                       >
                         <Send className="w-4 h-4" />
-                        {submitting ? "Mengirim..." : "Kirim Permintaan"}
+                        {uploadingFile
+                          ? uploadStatusText || "Menunggu unggahan..."
+                          : submitting
+                          ? "Mengirim..."
+                          : "Kirim Permintaan"}
                       </button>
                     </div>
                   </div>

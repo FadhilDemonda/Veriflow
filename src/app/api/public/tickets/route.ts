@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getRepo } from "@/lib/repo";
+import { moveAttachmentsToTicketFolder } from "@/lib/drive-client";
 import { buildUatLink } from "@/lib/workflow";
 import { getMasterFormConfig } from "@/lib/master-data";
 import {
@@ -87,6 +88,14 @@ export async function POST(req: Request) {
       attachment_url: parsed.data.attachment_url,
       attachment_name: parsed.data.attachment_name,
     });
+
+    if (ticket.attachment_url) {
+      try {
+        await moveAttachmentsToTicketFolder(ticket.attachment_url, ticket.ticket_id);
+      } catch (moveErr) {
+        console.warn("Gagal memindahkan lampiran ke folder tiket di Drive:", moveErr);
+      }
+    }
 
     await repo.appendLog({
       ticket_id: ticket.ticket_id,

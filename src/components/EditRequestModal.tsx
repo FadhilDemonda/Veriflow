@@ -5,6 +5,14 @@ import { Paperclip, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { ModernSelect } from "@/components/ModernSelect";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import {
+  MAX_ATTACHMENTS_PER_TICKET,
+  UPLOAD_ACCEPT_ATTR,
+  parseAttachments,
+  serializeAttachments,
+  validateUploadMeta,
+  type AttachmentItem,
+} from "@/lib/upload-validation";
+import {
   DATA_FORMAT_OPTIONS,
   DATA_PURPOSE_OPTIONS,
   DEFAULT_UNIT_OPTIONS,
@@ -57,9 +65,10 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
   const [priority, setPriority] = useState("");
   const [priorityReason, setPriorityReason] = useState("");
   const [neededDate, setNeededDate] = useState("");
-  const [attachmentUrl, setAttachmentUrl] = useState("");
-  const [attachmentName, setAttachmentName] = useState("");
+  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [manualAttachmentUrl, setManualAttachmentUrl] = useState("");
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState("");
 
   const [dashboardRows, setDashboardRows] = useState<DashboardScopeRow[]>([
     { scope: "", insight: "" },
@@ -132,8 +141,10 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
     setPriority(typeof p.priority === "string" ? p.priority : "");
     setPriorityReason(typeof p.priority_reason === "string" ? p.priority_reason : "");
     setNeededDate(typeof p.needed_date === "string" ? p.needed_date : "");
-    setAttachmentUrl(ticket.attachment_url || (typeof p.attachment_url === "string" ? p.attachment_url : ""));
-    setAttachmentName(ticket.attachment_name || (typeof p.attachment_name === "string" ? p.attachment_name : ""));
+    const rawUrl = ticket.attachment_url || (typeof p.attachment_url === "string" ? p.attachment_url : "");
+    const rawName = ticket.attachment_name || (typeof p.attachment_name === "string" ? p.attachment_name : "");
+    setAttachments(parseAttachments(rawUrl, rawName));
+    setManualAttachmentUrl("");
 
     const rawDashRows = Array.isArray(p.dashboard_rows) ? (p.dashboard_rows as DashboardScopeRow[]) : [];
     setDashboardRows(rawDashRows.length > 0 ? rawDashRows : [{ scope: "", insight: "" }]);
@@ -171,25 +182,59 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
   if (!open) return null;
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    if (attachments.length + files.length > MAX_ATTACHMENTS_PER_TICKET) {
+      setError(`Maksimal ${MAX_ATTACHMENTS_PER_TICKET} file lampiran per permintaan.`);
+      e.target.value = "";
+      return;
+    }
+
+    for (const file of files) {
+      const check = validateUploadMeta({
+        name: file.name,
+        size: file.size,
+        mimeType: file.type,
+      });
+      if (!check.ok) {
+        setError(`${file.name}: ${check.error}`);
+        e.target.value = "";
+        return;
+      }
+    }
+
     setUploadingFile(true);
     setError("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/public/upload", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Gagal mengunggah file lampiran.");
-        return;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setUploadStatusText(
+          files.length > 1 ? `Mengunggah ${i + 1}/${files.length}...` : "Mengunggah..."
+        );
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("ticket_id", ticket.ticket_id);
+        const res = await fetch("/api/public/upload", { method: "POST", body: fd });
+        const json = await res.json();
+        if (!res.ok) {
+          setError(`${file.name}: ${json.error || "Gagal mengunggah file lampiran."}`);
+          break;
+        }
+        setAttachments((prev) => [
+          ...prev,
+          {
+            url: json.url || json.path,
+            name: json.original_name || file.name,
+          },
+        ]);
       }
-      setAttachmentUrl(json.path || json.url);
-      setAttachmentName(json.original_name || file.name);
     } catch {
       setError("Gagal mengunggah file lampiran.");
     } finally {
+      e.target.value = "";
       setUploadingFile(false);
+      setUploadStatusText("");
     }
   }
 
@@ -201,6 +246,7 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (uploadingFile) return;
     setError("");
 
     const payload: Record<string, unknown> = {};
@@ -211,9 +257,16 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
     if (goal.trim()) payload.goal = goal.trim();
     if (priority.trim()) payload.priority = priority.trim();
     if (priorityReason.trim()) payload.priority_reason = priorityReason.trim();
+    const manualItems = parseAttachments(manualAttachmentUrl);
+    const serializedAttachments = serializeAttachments([...attachments, ...manualItems]);
+
     if (neededDate.trim()) payload.needed_date = neededDate.trim();
-    if (attachmentUrl.trim()) payload.attachment_url = attachmentUrl.trim();
-    if (attachmentName.trim()) payload.attachment_name = attachmentName.trim();
+    if (serializedAttachments.attachment_url) {
+      payload.attachment_url = serializedAttachments.attachment_url;
+    }
+    if (serializedAttachments.attachment_name) {
+      payload.attachment_name = serializedAttachments.attachment_name;
+    }
 
     if (formType === "Permintaan Dashboard") {
       const validRows = dashboardRows.filter((r) => r.scope.trim() || r.insight.trim());
@@ -255,8 +308,8 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
           unit: unit.trim(),
           title: title.trim() || ticket.title,
           form_payload: payload,
-          attachment_url: attachmentUrl.trim(),
-          attachment_name: attachmentName.trim(),
+          attachment_url: serializedAttachments.attachment_url,
+          attachment_name: serializedAttachments.attachment_name,
         }),
       });
       const json = await res.json();
@@ -480,9 +533,15 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
               <div className="flex flex-col sm:flex-row gap-2">
                 <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-xs font-semibold text-[var(--text-main)] cursor-pointer hover:border-[var(--accent)] shrink-0">
                   <Upload className="w-3.5 h-3.5" />
-                  {uploadingFile ? "Mengunggah..." : "Upload File"}
+                  {uploadingFile
+                    ? uploadStatusText || "Mengunggah..."
+                    : attachments.length > 0
+                    ? "Tambah File"
+                    : "Upload File"}
                   <input
                     type="file"
+                    multiple
+                    accept={UPLOAD_ACCEPT_ATTR}
                     className="hidden"
                     onChange={handleFileUpload}
                     disabled={uploadingFile}
@@ -490,27 +549,40 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
                 </label>
                 <input
                   type="text"
-                  value={attachmentUrl}
-                  onChange={(e) => setAttachmentUrl(e.target.value)}
-                  placeholder="Link dokumen contoh..."
+                  value={manualAttachmentUrl}
+                  onChange={(e) => setManualAttachmentUrl(e.target.value)}
+                  placeholder="Tambah link dokumen contoh..."
                   className="flex-1 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-main)]"
                 />
               </div>
-              {attachmentName && (
-                <div className="mt-1 inline-flex items-center gap-2 text-xs text-[var(--text-success)]">
-                  <Paperclip className="w-3 h-3" />
-                  <span>{attachmentName}</span>
-                  <button
-                    type="button"
-                    aria-label="Hapus lampiran"
-                    onClick={() => {
-                      setAttachmentUrl("");
-                      setAttachmentName("");
-                    }}
-                    className="text-[var(--text-muted)] hover:text-[var(--text-danger)]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+              {attachments.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {attachments.map((att, idx) => (
+                    <span
+                      key={`${att.url}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface-2)] border border-[var(--border-subtle)] text-xs text-[var(--text-success)]"
+                    >
+                      <Paperclip className="w-3 h-3 shrink-0" />
+                      <a
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline max-w-[200px] truncate"
+                      >
+                        {att.name}
+                      </a>
+                      <button
+                        type="button"
+                        aria-label={`Hapus lampiran ${att.name}`}
+                        onClick={() =>
+                          setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-[var(--text-muted)] hover:text-[var(--text-danger)]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  ))}
                 </div>
               )}
             </div>
@@ -914,11 +986,15 @@ export function EditRequestModal({ open, ticket, onClose, onSaved }: EditRequest
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50"
+              disabled={saving || uploadingFile}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save className="w-3.5 h-3.5" />
-              {saving ? "Menyimpan..." : "Simpan Perubahan"}
+              {uploadingFile
+                ? uploadStatusText || "Menunggu unggahan..."
+                : saving
+                ? "Menyimpan..."
+                : "Simpan Perubahan"}
             </button>
           </div>
         </form>
