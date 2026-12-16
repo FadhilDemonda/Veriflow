@@ -28,7 +28,11 @@ import {
   safeExternalUrls,
 } from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
-import { DEFAULT_RECAP_MASTER, DEFAULT_UNIT_OPTIONS } from "@/lib/form-templates";
+import {
+  DEFAULT_RECAP_MASTER,
+  DEFAULT_UNIT_OPTIONS,
+  getDefaultRecapWorkTypeForTicket,
+} from "@/lib/form-templates";
 import type { MasterRecapOptions } from "@/lib/master-data";
 import type { RecapEntry, TicketSummary } from "@/types/domain";
 
@@ -225,7 +229,11 @@ export default function DtoRecapPage() {
       period_month: t.period_month || getDefaultMonthLabel(),
       work_scope: t.work_scope || "TIM",
       unit: t.unit,
-      work_type: t.work_type,
+      work_type: getDefaultRecapWorkTypeForTicket(
+        t.form_type,
+        t.work_type,
+        masterOptions.jenis_kegiatan
+      ),
       title: t.title,
       description: t.description,
       pillar: t.pillar || "DIGITAL",

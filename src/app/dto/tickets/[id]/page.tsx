@@ -56,6 +56,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import {
   DEFAULT_RECAP_MASTER,
   DEFAULT_UNIT_OPTIONS,
+  getDefaultRecapWorkTypeForTicket,
   getDefaultUatCriteriaForFormType,
   getFormPayloadLabel,
 } from "@/lib/form-templates";
@@ -784,7 +785,11 @@ export default function DtoTicketDetailPage() {
       period_month: t.period_month || getDefaultMonthLabel(),
       work_scope: t.work_scope || "TIM",
       unit: t.unit,
-      work_type: t.work_type,
+      work_type: getDefaultRecapWorkTypeForTicket(
+        t.form_type,
+        t.work_type,
+        masterOptions.jenis_kegiatan
+      ),
       title: t.title,
       description: t.description,
       pillar: t.pillar || "DIGITAL",
@@ -2573,30 +2578,6 @@ export default function DtoTicketDetailPage() {
               </div>
             </div>
           </div>
-
-          {(ticket.form_type || headerPriority || headerNeededDate) && (
-            <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-white/15 text-xs">
-              {ticket.form_type && (
-                <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-white font-semibold">
-                  {ticket.form_type}
-                </span>
-              )}
-              {headerPriority && (
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold ${headerPriorityBadgeClass}`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                  Prioritas: {headerPriority}
-                </span>
-              )}
-              {headerNeededDate && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0a1931]/65 border border-white/15 text-[#e2eef8] font-medium">
-                  <Calendar className="w-3.5 h-3.5" />
-                  {headerNeededDate}
-                </span>
-              )}
-            </div>
-          )}
         </div>
       )}
 

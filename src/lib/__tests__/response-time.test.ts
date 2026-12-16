@@ -154,8 +154,68 @@ describe("computeTicketResponseTimes", () => {
       logs
     );
 
+    expect(metrics.map((m) => [m.key, m.label, m.status, m.durationText, m.note])).toEqual([
+      ["req_to_work", "Req → Dikerjakan", "DONE", "< 1 mnt", undefined],
+      ["work_to_done", "Kerjakan → Selesai", "DONE", "45 mnt", undefined],
+    ]);
+  });
+
+  it("shows work_to_done as PENDING while internal task is still IN_PROGRESS", () => {
+    const logs: TicketLog[] = [
+      makeLog({
+        action: "CREATE_INTERNAL_TASK",
+        to_status: "IN_PROGRESS",
+        created_at: "2026-12-11T03:00:00.000Z",
+      }),
+    ];
+
+    const metrics = computeTicketResponseTimes(
+      {
+        created_at: "2026-12-11T03:00:00.000Z",
+        status: "IN_PROGRESS",
+        source_type: "INTERNAL_TASK",
+        current_uat_cycle: 0,
+      },
+      logs
+    );
+
+    expect(metrics.map((m) => [m.key, m.label, m.status, m.durationText])).toEqual([
+      ["req_to_work", "Req → Dikerjakan", "DONE", "< 1 mnt"],
+      ["work_to_done", "Kerjakan → Selesai", "PENDING", "Sedang dikerjakan"],
+    ]);
+  });
+
+  it("keeps UAT metrics as NA (Tanpa UAT) when UNIT_REQUEST finishes without UAT", () => {
+    const logs: TicketLog[] = [
+      makeLog({
+        action: "SUBMIT_REQUEST",
+        to_status: "SUBMITTED",
+        created_at: "2026-12-11T01:00:00.000Z",
+      }),
+      makeLog({
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        created_at: "2026-12-11T02:00:00.000Z",
+      }),
+      makeLog({
+        action: "COMPLETE_UPDATE",
+        to_status: "DONE",
+        created_at: "2026-12-11T03:00:00.000Z",
+      }),
+    ];
+
+    const metrics = computeTicketResponseTimes(
+      {
+        created_at: "2026-12-11T01:00:00.000Z",
+        status: "DONE",
+        source_type: "UNIT_REQUEST",
+        current_uat_cycle: 0,
+      },
+      logs
+    );
+
     expect(metrics.map((m) => [m.key, m.status, m.durationText, m.note])).toEqual([
-      ["req_to_work", "DONE", "< 1 mnt", undefined],
+      ["req_to_work", "DONE", "1 jam", undefined],
       ["work_to_uat", "NA", "—", "Tanpa UAT"],
       ["uat_to_approve", "NA", "—", "Tanpa UAT"],
     ]);

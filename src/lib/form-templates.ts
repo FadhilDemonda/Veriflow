@@ -238,6 +238,21 @@ export function getWorkTypeForFormType(formType: string): "VISUALISASI" | "APLIK
   return found?.workType ?? "VISUALISASI";
 }
 
+export function getDefaultRecapWorkTypeForTicket(
+  formType?: string | null,
+  fallbackWorkType = "",
+  jenisKegiatanOptions?: string[]
+): string {
+  if ((formType ?? "").trim().toLowerCase() === "permintaan data") {
+    const matched = jenisKegiatanOptions?.find((opt) => {
+      const normalized = opt.trim().toUpperCase().replace(/\s+/g, " ");
+      return normalized === "PERMINTAAN DATA SET" || normalized === "PERMINTAAN DATASET";
+    });
+    return matched ?? "PERMINTAAN DATA SET";
+  }
+  return fallbackWorkType;
+}
+
 export const DEFAULT_UAT_CRITERIA_BY_FORM_TYPE: Record<RequestFormType, string[]> = {
   "Permintaan Dashboard": [
     "Data dan angka sesuai dengan sumber / kondisi unit",

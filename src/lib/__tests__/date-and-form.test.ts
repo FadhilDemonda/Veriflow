@@ -4,6 +4,7 @@ import {
   DEFAULT_UAT_CRITERIA_BY_FORM_TYPE,
   DEFAULT_WORK_TASKS_BY_FORM_TYPE,
   getDefaultNeededDate,
+  getDefaultRecapWorkTypeForTicket,
   getDefaultUatCriteriaForFormType,
   getDefaultWorkTasksForFormType,
   getFormPayloadLabel,
@@ -124,5 +125,27 @@ describe("priority helpers", () => {
     expect(getPriorityHint("Sedang")).toBe("Maks. 2 hari kerja");
     expect(getPriorityHint("Rendah")).toBe("Maks. 5 hari kerja");
     expect(getPriorityHint("Lainnya")).toBe("");
+  });
+});
+
+describe("getDefaultRecapWorkTypeForTicket", () => {
+  it("defaults Permintaan Data to PERMINTAAN DATA SET instead of VISUALISASI", () => {
+    expect(getDefaultRecapWorkTypeForTicket("Permintaan Data", "VISUALISASI")).toBe(
+      "PERMINTAAN DATA SET"
+    );
+    expect(
+      getDefaultRecapWorkTypeForTicket("Permintaan Data", "VISUALISASI", [
+        "VISUALISASI",
+        "PERMINTAAN DATASET",
+      ])
+    ).toBe("PERMINTAAN DATASET");
+  });
+
+  it("keeps fallbackWorkType for other form types or empty formType", () => {
+    expect(getDefaultRecapWorkTypeForTicket("Permintaan Dashboard", "VISUALISASI")).toBe(
+      "VISUALISASI"
+    );
+    expect(getDefaultRecapWorkTypeForTicket(undefined, "APLIKASI")).toBe("APLIKASI");
+    expect(getDefaultRecapWorkTypeForTicket("", "APLIKASI")).toBe("APLIKASI");
   });
 });

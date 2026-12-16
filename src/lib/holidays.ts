@@ -1,5 +1,6 @@
 /**
  * Daftar tanggal hari libur nasional Indonesia (format YYYY-MM-DD, WIB).
+ * Hanya libur nasional resmi — TIDAK termasuk cuti bersama.
  * Dapat diperbarui setiap tahun sesuai SKB 3 Menteri.
  */
 export const INDONESIA_HOLIDAYS = new Set<string>([

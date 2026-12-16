@@ -4,7 +4,7 @@ import { isHolidayOrWeekend } from "./holidays";
 export type ResponseMetricStatus = "DONE" | "PENDING" | "NA";
 
 export interface ResponseMetric {
-  key: "req_to_work" | "work_to_uat" | "uat_to_approve";
+  key: "req_to_work" | "work_to_uat" | "uat_to_approve" | "work_to_done";
   label: string;
   durationMs: number | null;
   durationText: string;
@@ -188,6 +188,66 @@ export function computeTicketResponseTimes(
           startAt: tReq,
           endAt: null,
         };
+
+  if (ticket.source_type === "INTERNAL_TASK" && !tUat1) {
+    const workMs = tWork ? Date.parse(tWork) : null;
+    const doneLogs =
+      ticket.status === "DONE"
+        ? sortedLogs.filter((l) => {
+            if (l.to_status !== "DONE") return false;
+            if (workMs === null) return true;
+            const ms = Date.parse(l.created_at);
+            return Number.isFinite(ms) && ms >= workMs;
+          })
+        : [];
+    const doneLog = doneLogs[doneLogs.length - 1];
+    const tDone = validIso(doneLog?.created_at);
+    const workDoneMs = ticket.status === "DONE" ? diffMs(tWork, tDone) : null;
+    const workToDone: ResponseMetric =
+      workDoneMs !== null
+        ? {
+            key: "work_to_done",
+            label: "Kerjakan → Selesai",
+            durationMs: workDoneMs,
+            durationText: formatDurationId(workDoneMs),
+            status: "DONE",
+            startAt: tWork,
+            endAt: tDone,
+          }
+        : isRejected
+        ? {
+            key: "work_to_done",
+            label: "Kerjakan → Selesai",
+            durationMs: null,
+            durationText: "—",
+            status: "NA",
+            startAt: tWork,
+            endAt: null,
+            note: "Ditolak",
+          }
+        : ticket.status === "DONE" && !tWork
+        ? {
+            key: "work_to_done",
+            label: "Kerjakan → Selesai",
+            durationMs: null,
+            durationText: "—",
+            status: "NA",
+            startAt: null,
+            endAt: tDone,
+            note: "Langsung selesai",
+          }
+        : {
+            key: "work_to_done",
+            label: "Kerjakan → Selesai",
+            durationMs: null,
+            durationText: isOnHold ? "Ditunda" : tWork ? "Sedang dikerjakan" : "Belum mulai",
+            status: "PENDING",
+            startAt: tWork,
+            endAt: null,
+          };
+
+    return [reqToWork, workToDone];
+  }
 
   // 2. Kerja -> UAT #1
   const workUatMs = diffMs(tWork, tUat1);
