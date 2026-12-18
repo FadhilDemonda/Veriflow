@@ -11,6 +11,7 @@ interface WorkloadActivityChartProps {
  */
 export function WorkloadActivityChart({ data, mode, filter }: WorkloadActivityChartProps) {
   const maxTotal = Math.max(1, ...data.map((d) => d.total));
+  const grandTotal = data.reduce((sum, d) => sum + d.total, 0);
 
   return (
     <div className="space-y-3 min-w-0">
@@ -60,14 +61,15 @@ export function WorkloadActivityChart({ data, mode, filter }: WorkloadActivityCh
       ) : (
         <div className="space-y-2.5">
           {data.map((d) => {
-            let tooltip = `${d.label} — Jumlah: ${d.total}`;
+            const sharePct = grandTotal > 0 ? Math.round((d.total / grandTotal) * 100) : 0;
+            let tooltip = `${d.label} — Jumlah: ${d.total} (${sharePct}%)`;
             if (mode === "REQUEST") {
               if (filter === "ALL") {
-                tooltip = `${d.label} — Total: ${d.total} (Belum Selesai: ${d.unfinished}, Selesai: ${d.done})`;
+                tooltip = `${d.label} — Total: ${d.total} (${sharePct}%, Belum Selesai: ${d.unfinished}, Selesai: ${d.done})`;
               } else if (filter === "UNFINISHED") {
-                tooltip = `${d.label} — Belum Selesai: ${d.total}`;
+                tooltip = `${d.label} — Belum Selesai: ${d.total} (${sharePct}%)`;
               } else {
-                tooltip = `${d.label} — Selesai: ${d.total}`;
+                tooltip = `${d.label} — Selesai: ${d.total} (${sharePct}%)`;
               }
             }
 
@@ -123,15 +125,18 @@ export function WorkloadActivityChart({ data, mode, filter }: WorkloadActivityCh
                 </div>
 
                 {mode === "REQUEST" && filter === "ALL" ? (
-                  <span className="w-20 text-right text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
+                  <span className="w-32 whitespace-nowrap text-right text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
                     <strong className="text-[var(--st-prog-text)]">{d.unfinished}</strong>
                     {" / "}
                     <strong className="text-[var(--st-done-text)]">{d.done}</strong>{" "}
-                    <span className="text-[var(--text-subtle)]">({d.total})</span>
+                    <span className="text-[var(--text-subtle)]">
+                      ({d.total} · {sharePct}%)
+                    </span>
                   </span>
                 ) : (
-                  <span className="w-10 text-right text-[11px] font-mono font-bold text-[var(--text-main)] shrink-0 tabular-nums">
-                    {d.total}
+                  <span className="w-20 whitespace-nowrap text-right text-[11px] font-mono text-[var(--text-muted)] shrink-0 tabular-nums">
+                    <strong className="text-[var(--text-main)]">{d.total}</strong>{" "}
+                    <span className="text-[var(--text-subtle)]">({sharePct}%)</span>
                   </span>
                 )}
               </div>
