@@ -464,32 +464,11 @@ export default function DtoRecapPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {users.map((u) => {
-            const mine = filtered.filter((e) => e.executor_nik === u.nik);
-            return (
-              <div
-                key={u.nik}
-                className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-4 flex items-center justify-between"
-              >
-                <div>
-                  <p className="text-sm font-bold text-[var(--text-main)]">{u.name}</p>
-                  <p className="text-xs text-[var(--text-muted)]">{u.focus}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-lg font-bold text-[var(--accent-bright)]">{mine.length}</p>
-                  <p className="text-[11px] text-[var(--text-muted)]">rekapan</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
         <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[var(--bg-sidebar)] border-b border-[var(--sb-border)] text-[var(--sb-text)]">
+              <thead style={{ background: "var(--hero-bg)" }}>
+                <tr className="border-b border-[var(--sb-border)] text-white">
                   <th className="px-3 py-3 font-semibold whitespace-nowrap">Aksi / Sumber</th>
                   {RECAP_HEADERS.map((h) => (
                     <th key={h} className="px-3 py-3 font-semibold whitespace-nowrap">
