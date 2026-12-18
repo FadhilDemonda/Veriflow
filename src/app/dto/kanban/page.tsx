@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,20 +10,37 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileSpreadsheet,
   LayoutGrid,
   List,
   Plus,
   Search,
+  X,
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
 import { ModernSelect } from "@/components/ModernSelect";
 import { VerifyTicketModal, type VerifyMode } from "@/components/VerifyTicketModal";
+import { AddToRecapConfirmModal } from "@/components/AddToRecapConfirmModal";
+import {
+  getDefaultMonthLabel,
+  getTodayDateStr,
+  RecapFormModal,
+  type RecapFormState,
+} from "@/components/RecapFormModal";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
 import { getCurrentMonthKey, isTicketInMonth } from "@/lib/date-filter";
 import { getAvatarTone } from "@/lib/ui-colors";
 import { buildUatLink, getTaskCategory, STATUS_LABELS } from "@/lib/workflow";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { RecapEntry, TaskCategory, TicketStatus, TicketSummary } from "@/types/domain";
+import { DEFAULT_RECAP_MASTER, DEFAULT_UNIT_OPTIONS } from "@/lib/form-templates";
+import type { MasterRecapOptions } from "@/lib/master-data";
+import {
+  broadcastRecapUpdated,
+  buildRecapFormStateFromTicket,
+  getUnrecappedDoneTicketsForUser,
+  useRecappedTicketIds,
+} from "@/lib/recap-prompt";
+import type { TaskCategory, TicketStatus, TicketSummary } from "@/types/domain";
 
 const BOARD_COLUMNS: Array<{
   key: TicketStatus;
@@ -106,8 +123,36 @@ export default function DtoKanbanPage() {
   const [monthFilter, setMonthFilter] = useState<string>(() => getCurrentMonthKey());
   const [statusFilter, setStatusFilter] = useState<"ALL" | TicketStatus>("ALL");
   const [query, setQuery] = useState("");
-  const [recappedTicketIds, setRecappedTicketIds] = useState<Set<string>>(() => new Set());
-  const [recapLoaded, setRecapLoaded] = useState(false);
+  const { recappedTicketIds, loaded: recapLoaded } = useRecappedTicketIds();
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [recapConfirmTicket, setRecapConfirmTicket] = useState<TicketSummary | null>(null);
+  const [recapModalOpen, setRecapModalOpen] = useState(false);
+  const [savingRecap, setSavingRecap] = useState(false);
+  const [recapFormError, setRecapFormError] = useState("");
+  const [masterOptionsLoaded, setMasterOptionsLoaded] = useState(false);
+  const [masterOptions, setMasterOptions] = useState<MasterRecapOptions>({
+    units: [...DEFAULT_UNIT_OPTIONS],
+    ruang_lingkup: [...DEFAULT_RECAP_MASTER.ruang_lingkup],
+    jenis_kegiatan: [...DEFAULT_RECAP_MASTER.jenis_kegiatan],
+    digitalisasi: [...DEFAULT_RECAP_MASTER.digitalisasi],
+    jenis_digital: [...DEFAULT_RECAP_MASTER.jenis_digital],
+    analisis: [...DEFAULT_RECAP_MASTER.analisis],
+  });
+  const [recapFormState, setRecapFormState] = useState<RecapFormState>(() => ({
+    period_month: getDefaultMonthLabel(),
+    work_scope: "TIM",
+    unit: "",
+    work_type: "VISUALISASI",
+    title: "",
+    description: "",
+    pillar: "DIGITAL",
+    platform: "SUPERSET",
+    analytics_type: "DESCRIPTIVE",
+    query_doc_url: "",
+    deliverable_url: "",
+    executor_nik: "",
+    date_str: getTodayDateStr(),
+  }));
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<TicketStatus | null>(null);
@@ -129,30 +174,13 @@ export default function DtoKanbanPage() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const loadRecapStatus = () => {
-      fetch("/api/dto/recap", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !Array.isArray(data?.entries)) return;
-          const ids = new Set<string>(
-            (data.entries as RecapEntry[])
-              .map((e) => (e.source_ticket_id ?? "").trim())
-              .filter(Boolean)
-          );
-          setRecappedTicketIds(ids);
-          setRecapLoaded(true);
-        })
-        .catch(() => {});
-    };
-    loadRecapStatus();
-    window.addEventListener("dto:sync-workspace", loadRecapStatus);
-    return () => {
-      active = false;
-      window.removeEventListener("dto:sync-workspace", loadRecapStatus);
-    };
-  }, []);
+  const unrecappedMyTickets = useMemo(
+    () =>
+      recapLoaded && user
+        ? getUnrecappedDoneTicketsForUser(tickets, recappedTicketIds, user.nik)
+        : [],
+    [recapLoaded, user, tickets, recappedTicketIds]
+  );
 
   useEffect(() => {
     if (viewMode !== "BOARD" || loading) return;
@@ -265,6 +293,61 @@ export default function DtoKanbanPage() {
       return;
     }
     await reload();
+    if (action === "COMPLETE_INTERNAL" && !recappedTicketIds.has(ticket.ticket_id)) {
+      setRecapConfirmTicket(ticket);
+    }
+  }
+
+  async function openRecapModalForTicket(ticket: TicketSummary) {
+    let opts = masterOptions;
+    if (!masterOptionsLoaded) {
+      try {
+        const res = await fetch("/api/dto/master-recap", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.master) {
+            opts = json.master as MasterRecapOptions;
+            setMasterOptions(opts);
+            setMasterOptionsLoaded(true);
+          }
+        }
+      } catch {
+        // fallback to default masterOptions
+      }
+    }
+    setRecapFormError("");
+    setRecapFormState(
+      buildRecapFormStateFromTicket(ticket, {
+        fallbackNik: user?.nik,
+        jenisKegiatanOptions: opts.jenis_kegiatan,
+      })
+    );
+    setRecapModalOpen(true);
+  }
+
+  async function handleSaveRecapModal(e: FormEvent) {
+    e.preventDefault();
+    setRecapFormError("");
+    setSavingRecap(true);
+    try {
+      const res = await fetch("/api/dto/recap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(recapFormState),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setRecapFormError(json.error || "Gagal menyimpan rekapan.");
+        return;
+      }
+      setRecapModalOpen(false);
+      broadcastRecapUpdated();
+      notify("Berhasil ditambahkan ke Rekapan DTO.");
+    } catch {
+      setRecapFormError("Koneksi bermasalah saat menyimpan rekapan.");
+    } finally {
+      setSavingRecap(false);
+    }
   }
 
   function handleDragStart(e: DragEvent, ticketId: string) {
@@ -425,6 +508,49 @@ export default function DtoKanbanPage() {
             </div>
           </div>
         </div>
+
+        {!bannerDismissed && unrecappedMyTickets.length > 0 && (
+          <div className="shrink-0 rounded-xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--st-hold-text)]">
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                Ada {unrecappedMyTickets.length} tiket Selesai milikmu belum masuk Rekapan DTO:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {unrecappedMyTickets.slice(0, 3).map((t) => (
+                  <button
+                    key={t.ticket_id}
+                    type="button"
+                    onClick={() => openRecapModalForTicket(t)}
+                    title={`Tambah ${t.ticket_id} ke Rekapan DTO`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--st-hold-border)] text-[11px] font-semibold text-[var(--text-main)] hover:border-[var(--accent)] transition max-w-[220px]"
+                  >
+                    <span className="font-mono text-[var(--accent-bright)] shrink-0">
+                      {t.ticket_id}
+                    </span>
+                    <span className="truncate">{t.title}</span>
+                  </button>
+                ))}
+                {unrecappedMyTickets.length > 3 && (
+                  <Link
+                    href="/dto/recap?unrecapped=1"
+                    className="text-[11px] font-semibold text-[var(--st-hold-text)] underline hover:opacity-80 px-1"
+                  >
+                    +{unrecappedMyTickets.length - 3} lainnya
+                  </Link>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="Tutup pengingat rekapan"
+              className="p-1 rounded-lg text-[var(--st-hold-text)] hover:bg-black/5 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {viewMode === "BOARD" ? (
           <div
@@ -879,6 +1005,32 @@ export default function DtoKanbanPage() {
         currentUserNik={user.nik}
         onClose={() => setVerifyState((prev) => ({ ...prev, open: false }))}
         onDone={reload}
+      />
+
+      <AddToRecapConfirmModal
+        open={Boolean(recapConfirmTicket)}
+        ticketId={recapConfirmTicket?.ticket_id ?? ""}
+        ticketTitle={recapConfirmTicket?.title ?? ""}
+        onLater={() => setRecapConfirmTicket(null)}
+        onConfirm={() => {
+          const target = recapConfirmTicket;
+          setRecapConfirmTicket(null);
+          if (target) {
+            void openRecapModalForTicket(target);
+          }
+        }}
+      />
+
+      <RecapFormModal
+        open={recapModalOpen}
+        onClose={() => setRecapModalOpen(false)}
+        formState={recapFormState}
+        setFormState={setRecapFormState}
+        onSubmit={handleSaveRecapModal}
+        saving={savingRecap}
+        formError={recapFormError}
+        masterOptions={masterOptions}
+        users={users}
       />
 
       {toast && (

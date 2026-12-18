@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Link from "next/link";
 import {
   ArrowLeft,
   Calendar,
@@ -32,6 +31,7 @@ import {
 import { DtoShell } from "@/components/DtoShell";
 import { parseAttachments } from "@/lib/upload-validation";
 import { EditRequestModal } from "@/components/EditRequestModal";
+import { AddToRecapConfirmModal } from "@/components/AddToRecapConfirmModal";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MultiLinkInput } from "@/components/MultiLinkInput";
 import { VerifyTicketModal, type VerifyMode } from "@/components/VerifyTicketModal";
@@ -56,10 +56,14 @@ import { copyToClipboard } from "@/lib/clipboard";
 import {
   DEFAULT_RECAP_MASTER,
   DEFAULT_UNIT_OPTIONS,
-  getDefaultRecapWorkTypeForTicket,
   getDefaultUatCriteriaForFormType,
   getFormPayloadLabel,
 } from "@/lib/form-templates";
+import {
+  broadcastRecapUpdated,
+  buildRecapFormStateFromTicket,
+  useRecappedTicketIds,
+} from "@/lib/recap-prompt";
 import type { MasterRecapOptions } from "@/lib/master-data";
 import {
   DEFAULT_UAT_TEMPLATES,
@@ -148,6 +152,11 @@ export default function DtoTicketDetailPage() {
   const router = useRouter();
   const ticketId = params.id;
   const { user, users: workspaceUsers, tickets, reload: reloadWorkspace } = useDtoWorkspace();
+  const { recappedTicketIds, loaded: recapLoaded } = useRecappedTicketIds();
+  const [recapConfirm, setRecapConfirm] = useState<{ open: boolean; isMaintenance: boolean }>({
+    open: false,
+    isMaintenance: false,
+  });
 
   const [detail, setDetail] = useState<TicketDetail | null>(() =>
     getCachedTicketDetail(ticketId)
@@ -414,6 +423,9 @@ export default function DtoTicketDetailPage() {
       }
       notify("Tugas internal selesai.");
       await Promise.all([loadDetail(), reloadWorkspace()]);
+      if (!recappedTicketIds.has(ticket.ticket_id)) {
+        setRecapConfirm({ open: true, isMaintenance: false });
+      }
     } finally {
       setBusyAction(false);
     }
@@ -635,6 +647,9 @@ export default function DtoTicketDetailPage() {
       }
       notify("UAT disetujui & tiket selesai!");
       await Promise.all([loadDetail(), reloadWorkspace()]);
+      if (!recappedTicketIds.has(ticket.ticket_id)) {
+        setRecapConfirm({ open: true, isMaintenance: false });
+      }
     } finally {
       setBusyAction(false);
     }
@@ -678,6 +693,7 @@ export default function DtoTicketDetailPage() {
       }
       notify("Update / Maintenance selesai.");
       await Promise.all([loadDetail(), reloadWorkspace()]);
+      setRecapConfirm({ open: true, isMaintenance: true });
     } finally {
       setBusyAction(false);
     }
@@ -769,6 +785,7 @@ export default function DtoTicketDetailPage() {
 
       setUpdateDesc("");
       setShowUpdateForm(false);
+      broadcastRecapUpdated();
       notify("Update / Maintenance berhasil dicatat ke Rekapan DTO.");
       await Promise.all([loadDetail(), reloadWorkspace()]);
     } finally {
@@ -776,44 +793,22 @@ export default function DtoTicketDetailPage() {
     }
   }
 
-  function openAddToRecapModal() {
+  function openAddToRecapModal(isMaintenance = false) {
     if (!detail?.ticket) return;
-    const t = detail.ticket;
     setRecapFormError("");
-    setRecapFormState({
-      source_ticket_id: t.ticket_id,
-      period_month: t.period_month || getDefaultMonthLabel(),
-      work_scope: t.work_scope || "TIM",
-      unit: t.unit,
-      work_type: getDefaultRecapWorkTypeForTicket(
-        t.form_type,
-        t.work_type,
-        masterOptions.jenis_kegiatan
-      ),
-      title: t.title,
-      description: t.description,
-      pillar: t.pillar || "DIGITAL",
-      platform: t.platform || (t.work_type === "APLIKASI" ? "WEB" : "SUPERSET"),
-      analytics_type: t.analytics_type || "DESCRIPTIVE",
-      query_doc_url: t.query_doc_url || "",
-      deliverable_url: t.deliverable_url || "",
-      executor_nik: t.executor_nik || user?.nik || "",
-      date_str: t.date_str || getTodayDateStr(),
-    });
+    setRecapFormState(
+      buildRecapFormStateFromTicket(detail.ticket, {
+        fallbackNik: user?.nik,
+        jenisKegiatanOptions: masterOptions.jenis_kegiatan,
+        isMaintenance,
+      })
+    );
     setRecapModalOpen(true);
   }
 
   async function handleSaveRecapModal(e: FormEvent) {
     e.preventDefault();
     setRecapFormError("");
-    if (!recapFormState.unit.trim()) {
-      setRecapFormError("Unit wajib dipilih.");
-      return;
-    }
-    if (!recapFormState.work_type.trim()) {
-      setRecapFormError("Jenis kegiatan wajib dipilih.");
-      return;
-    }
     setSavingRecap(true);
     try {
       const res = await fetch("/api/dto/recap", {
@@ -827,6 +822,7 @@ export default function DtoTicketDetailPage() {
         return;
       }
       setRecapModalOpen(false);
+      broadcastRecapUpdated();
       notify("Berhasil ditambahkan ke Rekapan DTO.");
     } catch {
       setRecapFormError("Koneksi bermasalah saat menyimpan rekapan.");
@@ -919,8 +915,20 @@ export default function DtoTicketDetailPage() {
     ticket.status === "SUBMITTED" ||
     ticket.status === "ON_HOLD" ||
     ticket.status === "REJECTED";
-  const backHref = isPreWorkStatus ? "/dto/verifikasi" : "/dto/kanban";
-  const backLabel = isPreWorkStatus ? "Kembali ke Verifikasi" : "Kembali ke Kanban";
+  const fallbackBackHref = isPreWorkStatus ? "/dto/verifikasi" : "/dto/kanban";
+  const backLabel = "Kembali ke halaman sebelumnya";
+
+  function handleBack() {
+    if (
+      typeof window !== "undefined" &&
+      window.history.length > 1 &&
+      (!document.referrer || document.referrer.startsWith(window.location.origin))
+    ) {
+      router.back();
+      return;
+    }
+    router.push(fallbackBackHref);
+  }
   const currentTaskCategory = getTaskCategory(ticket);
   const headerPayload = (ticket.form_payload ?? {}) as Record<string, unknown>;
   const headerPriority = String(headerPayload.priority ?? "").trim();
@@ -941,14 +949,15 @@ export default function DtoTicketDetailPage() {
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <Link
-                href={backHref}
+              <button
+                type="button"
+                onClick={handleBack}
                 aria-label={backLabel}
                 title={backLabel}
                 className="w-10 h-10 rounded-full bg-white/10 border border-white/20 text-white/90 hover:bg-white/20 inline-flex items-center justify-center shrink-0 transition"
               >
                 <ArrowLeft className="w-4 h-4" />
-              </Link>
+              </button>
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#b3cfe5]">
@@ -1060,7 +1069,7 @@ export default function DtoTicketDetailPage() {
               {ticket.status !== "SUBMITTED" && ticket.status !== "REJECTED" && (
                 <button
                   type="button"
-                  onClick={openAddToRecapModal}
+                  onClick={() => openAddToRecapModal(false)}
                   title="Catat ke Rekapan DTO"
                   className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--sec-emerald-solid)] text-[var(--sec-emerald-ink)] text-xs font-semibold hover:brightness-110 shadow-sm transition"
                 >
@@ -1173,6 +1182,27 @@ export default function DtoTicketDetailPage() {
             </div>
           )}
         </div>
+
+        {ticket.status === "DONE" && recapLoaded && !recappedTicketIds.has(ticket.ticket_id) && (
+          <section className="rounded-2xl bg-[var(--st-hold-bg)] border border-[var(--st-hold-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-[var(--bg-surface)] border border-[var(--st-hold-border)] text-[var(--st-hold-text)] flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-4 h-4" />
+              </span>
+              <p className="text-xs font-semibold text-[var(--st-hold-text)]">
+                Tiket ini sudah Selesai tapi belum tercatat di Rekapan DTO.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openAddToRecapModal(false)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-semibold hover:brightness-110 transition shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tambah ke Rekapan
+            </button>
+          </section>
+        )}
 
         {ticket.status === "SUBMITTED" && (
           <section className="rounded-2xl bg-[var(--st-req-bg)] border border-[var(--st-req-border)] ring-1 ring-[var(--st-req-dot)]/20 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
@@ -2580,6 +2610,20 @@ export default function DtoTicketDetailPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Konfirmasi Tambah ke Rekapan setelah Selesai */}
+      <AddToRecapConfirmModal
+        open={recapConfirm.open}
+        ticketId={ticket.ticket_id}
+        ticketTitle={ticket.title}
+        isMaintenance={recapConfirm.isMaintenance}
+        onLater={() => setRecapConfirm({ open: false, isMaintenance: false })}
+        onConfirm={() => {
+          const isM = recapConfirm.isMaintenance;
+          setRecapConfirm({ open: false, isMaintenance: false });
+          openAddToRecapModal(isM);
+        }}
+      />
 
       {/* Modal Tambah ke Rekapan */}
       <RecapFormModal

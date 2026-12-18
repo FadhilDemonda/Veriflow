@@ -27,6 +27,11 @@ import {
 import type { PublicDtoUser, TicketSummary } from "@/types/domain";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { clearDtoWorkspaceCache } from "@/lib/use-dto-workspace";
+import {
+  clearRecappedTicketIdsCache,
+  getUnrecappedDoneTicketsForUser,
+  useRecappedTicketIds,
+} from "@/lib/recap-prompt";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -61,10 +66,12 @@ interface SliderState {
 function SidebarNav({
   pathname,
   verifyCount,
+  unrecappedCount,
   onNavigate,
 }: {
   pathname: string;
   verifyCount: number;
+  unrecappedCount: number;
   onNavigate: () => void;
 }) {
   const activeIndex = NAV_ITEMS.findIndex((item) =>
@@ -239,6 +246,15 @@ function SidebarNav({
                 {verifyCount}
               </span>
             )}
+            {item.href === "/dto/recap" && unrecappedCount > 0 && (
+              <span
+                aria-label={`${unrecappedCount} tiket selesai belum direkap`}
+                title="Tiket selesai milikmu yang belum masuk rekapan"
+                className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold leading-none bg-[var(--sec-amber-solid)] text-[var(--sec-amber-ink)] shrink-0"
+              >
+                {unrecappedCount}
+              </span>
+            )}
           </Link>
         );
       })}
@@ -281,6 +297,10 @@ export function DtoShell({
   const mobileShortcutsWrapRef = useRef<HTMLDivElement>(null);
   const drawerRef = useDialogA11y(mobileOpen, () => setMobileOpen(false));
   const verifyCount = tickets.filter((t) => t.status === "SUBMITTED").length;
+  const { recappedTicketIds, loaded: recapLoaded } = useRecappedTicketIds();
+  const unrecappedCount = recapLoaded
+    ? getUnrecappedDoneTicketsForUser(tickets, recappedTicketIds, user.nik).length
+    : 0;
 
   useEffect(() => {
     const updateCount = () => {
@@ -319,6 +339,7 @@ export function DtoShell({
 
   async function handleLogout() {
     clearDtoWorkspaceCache();
+    clearRecappedTicketIdsCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/dto/login");
     router.refresh();
@@ -329,6 +350,7 @@ export function DtoShell({
     setSyncing(true);
     try {
       clearDtoWorkspaceCache();
+      clearRecappedTicketIdsCache();
       window.dispatchEvent(new CustomEvent("dto:sync-workspace"));
       await fetch("/api/dto/tickets", { cache: "no-store" });
       router.refresh();
@@ -437,6 +459,7 @@ export function DtoShell({
         <SidebarNav
           pathname={pathname}
           verifyCount={verifyCount}
+          unrecappedCount={unrecappedCount}
           onNavigate={() => setMobileOpen(false)}
         />
 

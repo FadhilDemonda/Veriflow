@@ -21,6 +21,7 @@ import { RecapFormModal, type RecapFormState } from "@/components/RecapFormModal
 import { MasterRecapModal } from "@/components/MasterRecapModal";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
+import { broadcastRecapUpdated } from "@/lib/recap-prompt";
 import {
   RECAP_HEADERS,
   formatRecapTsv,
@@ -276,6 +277,7 @@ export default function DtoRecapPage() {
       }
       setFormOpen(false);
       await loadEntries();
+      broadcastRecapUpdated();
     } finally {
       setSaving(false);
     }
@@ -295,6 +297,7 @@ export default function DtoRecapPage() {
       }
       setConfirmDeleteId(null);
       await loadEntries();
+      broadcastRecapUpdated();
     } catch {
       setRecapError("Koneksi bermasalah saat menghapus rekapan.");
     } finally {
