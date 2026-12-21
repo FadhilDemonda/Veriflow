@@ -1,8 +1,10 @@
 import type {
   DtoUser,
+  NotificationItem,
   PublicDtoUser,
   TaskCategory,
   Ticket,
+  TicketLog,
   TicketStatus,
   UatItem,
   WorkType,
@@ -363,4 +365,124 @@ export function formatRecapCsv(
   const headerLine = RECAP_HEADERS.map(csvEscape).join(",");
   const rows = tickets.map((t) => ticketToRecapRow(t, map).map(csvEscape).join(","));
   return [headerLine, ...rows].join("\r\n");
+}
+
+export function buildStartWorkLogNote(picName: string, taskCategory?: string): string {
+  const cleanPic = picName.trim() || "-";
+  const cat = taskCategory?.trim();
+  return `Mulai dikerjakan oleh ${cleanPic}${cat ? ` (${cat})` : ""}.`;
+}
+
+export function buildAutoStartWorkLogNote(picName: string): string {
+  const cleanPic = picName.trim() || "-";
+  return `PIC diisi (${cleanPic}) dan status otomatis menjadi Dikerjakan.`;
+}
+
+export function buildUpdatePicLogNote(picName?: string): string {
+  const cleanPic = picName?.trim();
+  return cleanPic ? `Memperbarui PIC tiket menjadi ${cleanPic}.` : "Mengosongkan PIC tiket.";
+}
+
+function isLogStrictlyAfter(candidateIso: string, baseIso: string): boolean {
+  const ta = Date.parse(candidateIso);
+  const tb = Date.parse(baseIso);
+  if (Number.isFinite(ta) && Number.isFinite(tb)) {
+    return ta > tb;
+  }
+  return candidateIso > baseIso;
+}
+
+export interface ResolveStartWorkLogParams {
+  log: Pick<TicketLog, "ticket_id" | "actor_name" | "action" | "to_status" | "note" | "created_at">;
+  ticket: Pick<Ticket, "ticket_id" | "executor_nik"> | undefined;
+  ticketLogs: Array<Pick<TicketLog, "action" | "to_status" | "created_at">>;
+  ticketNotifications: Array<
+    Pick<NotificationItem, "type" | "ticket_id" | "actor_name" | "message" | "created_at">
+  >;
+  usersByNik: Map<string, Pick<DtoUser | PublicDtoUser, "nik" | "name">>;
+}
+
+/**
+ * Resolves a corrected log note for historical START_WORK / auto-start logs
+ * where the acting user or raw NIK was recorded instead of the assigned PIC name.
+ * Returns null when the note is already accurate or cannot be determined safely.
+ */
+export function resolveFixedStartWorkLogNote({
+  log,
+  ticket,
+  ticketLogs,
+  ticketNotifications,
+  usersByNik,
+}: ResolveStartWorkLogParams): string | null {
+  if (log.action !== "START_WORK" && log.to_status !== "IN_PROGRESS") {
+    return null;
+  }
+
+  const autoMatch = log.note.match(
+    /^PIC diisi \(([^)]+)\) dan status otomatis menjadi Dikerjakan\.$/
+  );
+  if (autoMatch) {
+    const rawIdentifier = autoMatch[1].trim();
+    const resolvedName = usersByNik.get(rawIdentifier)?.name?.trim();
+    if (resolvedName && resolvedName !== rawIdentifier) {
+      return buildAutoStartWorkLogNote(resolvedName);
+    }
+    return null;
+  }
+
+  const startMatch = log.note.match(
+    /^Mulai dikerjakan oleh (.+?)(?: \((SPRINT|PROJEK)\))?\.$/
+  );
+  if (!startMatch) {
+    return null;
+  }
+
+  const loggedName = startMatch[1].trim();
+  const category = startMatch[2];
+  const actorLower = log.actor_name.trim().toLowerCase();
+  const logMs = Date.parse(log.created_at);
+
+  // Priority 1: exact PIC_ASSIGNED notification created by the same actor within 120s
+  const matchingNotif = ticketNotifications.find((n) => {
+    if (n.type !== "PIC_ASSIGNED" || n.ticket_id !== log.ticket_id) return false;
+    if (n.actor_name.trim().toLowerCase() !== actorLower) return false;
+    const notifMs = Date.parse(n.created_at);
+    if (!Number.isFinite(logMs) || !Number.isFinite(notifMs)) return false;
+    if (Math.abs(notifMs - logMs) > 120_000) return false;
+    return /menunjuk (.+?) sebagai PIC untuk #/.test(n.message);
+  });
+
+  if (matchingNotif) {
+    const msgMatch = matchingNotif.message.match(/menunjuk (.+?) sebagai PIC untuk #/);
+    const notifPicName = msgMatch?.[1]?.trim();
+    if (notifPicName && notifPicName.toLowerCase() !== loggedName.toLowerCase()) {
+      return buildStartWorkLogNote(notifPicName, category);
+    }
+    return null;
+  }
+
+  // Priority 2: safe fallback when notification is absent/deleted
+  if (loggedName.toLowerCase() !== actorLower) {
+    return null;
+  }
+
+  const executorNik = ticket?.executor_nik?.trim();
+  const currentPicName = executorNik ? usersByNik.get(executorNik)?.name?.trim() : "";
+  if (!currentPicName || currentPicName.toLowerCase() === loggedName.toLowerCase()) {
+    return null;
+  }
+
+  const hasSubsequentPicOrWorkChange = ticketLogs.some(
+    (other) =>
+      isLogStrictlyAfter(other.created_at, log.created_at) &&
+      (other.action === "UPDATE_PIC" ||
+        other.action === "RETURN_TO_REQUEST" ||
+        other.action === "START_WORK" ||
+        other.to_status === "IN_PROGRESS")
+  );
+  if (hasSubsequentPicOrWorkChange) {
+    return null;
+  }
+
+  return buildStartWorkLogNote(currentPicName, category);
 }

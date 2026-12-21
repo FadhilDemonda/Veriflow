@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAutoStartWorkLogNote,
+  buildStartWorkLogNote,
+  buildUpdatePicLogNote,
   buildWaUatUrl,
   formatRecapCsv,
   formatRecapTsv,
@@ -7,6 +10,7 @@ import {
   joinMultiUrls,
   normalizeWaNumber,
   parseMultiUrls,
+  resolveFixedStartWorkLogNote,
   safeExternalUrls,
   validateTransition,
 } from "../workflow";
@@ -206,5 +210,177 @@ describe("WhatsApp & Recap formatting", () => {
     expect(joinMultiUrls([" https://a.example.com ", "", "http://b.example.com/1"])).toBe(
       "https://a.example.com\nhttp://b.example.com/1"
     );
+  });
+});
+
+describe("start-work log note helpers & historical backfill resolver", () => {
+  const usersByNik = new Map([
+    ["10884", { nik: "10884", name: "TIO" }],
+    ["10912", { nik: "10912", name: "AVILLA" }],
+    ["10945", { nik: "10945", name: "SARI" }],
+  ]);
+
+  it("formats start-work, auto-start, and update-pic log notes", () => {
+    expect(buildStartWorkLogNote("AVILLA", "SPRINT")).toBe("Mulai dikerjakan oleh AVILLA (SPRINT).");
+    expect(buildStartWorkLogNote("AVILLA")).toBe("Mulai dikerjakan oleh AVILLA.");
+    expect(buildAutoStartWorkLogNote("AVILLA")).toBe(
+      "PIC diisi (AVILLA) dan status otomatis menjadi Dikerjakan."
+    );
+    expect(buildUpdatePicLogNote("AVILLA")).toBe("Memperbarui PIC tiket menjadi AVILLA.");
+    expect(buildUpdatePicLogNote("")).toBe("Mengosongkan PIC tiket.");
+  });
+
+  it("repairs historical START_WORK note using PIC_ASSIGNED notification even if PIC was reassigned later", () => {
+    const fixed = resolveFixedStartWorkLogNote({
+      log: {
+        ticket_id: "REQ-010",
+        actor_name: "TIO",
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        note: "Mulai dikerjakan oleh TIO (SPRINT).",
+        created_at: "2026-12-21T04:49:00.000Z",
+      },
+      ticket: { ticket_id: "REQ-010", executor_nik: "10945" },
+      ticketLogs: [
+        {
+          action: "START_WORK",
+          to_status: "IN_PROGRESS",
+          created_at: "2026-12-21T04:49:00.000Z",
+        },
+        {
+          action: "UPDATE_PIC",
+          to_status: "IN_PROGRESS",
+          created_at: "2026-12-21T05:10:00.000Z",
+        },
+      ],
+      ticketNotifications: [
+        {
+          type: "PIC_ASSIGNED",
+          ticket_id: "REQ-010",
+          actor_name: "TIO",
+          message: "TIO menunjuk AVILLA sebagai PIC untuk #REQ-010 — Dashboard",
+          created_at: "2026-12-21T04:49:01.000Z",
+        },
+      ],
+      usersByNik,
+    });
+
+    expect(fixed).toBe("Mulai dikerjakan oleh AVILLA (SPRINT).");
+  });
+
+  it("repairs via current ticket executor_nik fallback when notification is missing and no later PIC change exists", () => {
+    const fixed = resolveFixedStartWorkLogNote({
+      log: {
+        ticket_id: "REQ-011",
+        actor_name: "TIO",
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        note: "Mulai dikerjakan oleh TIO (PROJEK).",
+        created_at: "2026-12-21T04:49:00.000Z",
+      },
+      ticket: { ticket_id: "REQ-011", executor_nik: "10912" },
+      ticketLogs: [
+        {
+          action: "START_WORK",
+          to_status: "IN_PROGRESS",
+          created_at: "2026-12-21T04:49:00.000Z",
+        },
+      ],
+      ticketNotifications: [],
+      usersByNik,
+    });
+
+    expect(fixed).toBe("Mulai dikerjakan oleh AVILLA (PROJEK).");
+  });
+
+  it("returns null when notification is missing AND a subsequent UPDATE_PIC exists", () => {
+    const fixed = resolveFixedStartWorkLogNote({
+      log: {
+        ticket_id: "REQ-012",
+        actor_name: "TIO",
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        note: "Mulai dikerjakan oleh TIO.",
+        created_at: "2026-12-21T04:49:00.000Z",
+      },
+      ticket: { ticket_id: "REQ-012", executor_nik: "10945" },
+      ticketLogs: [
+        {
+          action: "START_WORK",
+          to_status: "IN_PROGRESS",
+          created_at: "2026-12-21T04:49:00.000Z",
+        },
+        {
+          action: "UPDATE_PIC",
+          to_status: "IN_PROGRESS",
+          created_at: "2026-12-21T05:00:00.000Z",
+        },
+      ],
+      ticketNotifications: [],
+      usersByNik,
+    });
+
+    expect(fixed).toBeNull();
+  });
+
+  it("returns null when note already matches PIC (idempotent) or actor equals PIC", () => {
+    const alreadyFixed = resolveFixedStartWorkLogNote({
+      log: {
+        ticket_id: "REQ-013",
+        actor_name: "TIO",
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        note: "Mulai dikerjakan oleh AVILLA (SPRINT).",
+        created_at: "2026-12-21T04:49:00.000Z",
+      },
+      ticket: { ticket_id: "REQ-013", executor_nik: "10912" },
+      ticketLogs: [],
+      ticketNotifications: [
+        {
+          type: "PIC_ASSIGNED",
+          ticket_id: "REQ-013",
+          actor_name: "TIO",
+          message: "TIO menunjuk AVILLA sebagai PIC untuk #REQ-013 — Test",
+          created_at: "2026-12-21T04:49:01.000Z",
+        },
+      ],
+      usersByNik,
+    });
+    expect(alreadyFixed).toBeNull();
+
+    const selfAssigned = resolveFixedStartWorkLogNote({
+      log: {
+        ticket_id: "REQ-014",
+        actor_name: "TIO",
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        note: "Mulai dikerjakan oleh TIO.",
+        created_at: "2026-12-21T04:49:00.000Z",
+      },
+      ticket: { ticket_id: "REQ-014", executor_nik: "10884" },
+      ticketLogs: [],
+      ticketNotifications: [],
+      usersByNik,
+    });
+    expect(selfAssigned).toBeNull();
+  });
+
+  it("repairs auto-start log note with raw NIK into PIC name", () => {
+    const fixed = resolveFixedStartWorkLogNote({
+      log: {
+        ticket_id: "REQ-015",
+        actor_name: "TIO",
+        action: "START_WORK",
+        to_status: "IN_PROGRESS",
+        note: "PIC diisi (10912) dan status otomatis menjadi Dikerjakan.",
+        created_at: "2026-12-21T04:49:00.000Z",
+      },
+      ticket: { ticket_id: "REQ-015", executor_nik: "10912" },
+      ticketLogs: [],
+      ticketNotifications: [],
+      usersByNik,
+    });
+
+    expect(fixed).toBe("PIC diisi (AVILLA) dan status otomatis menjadi Dikerjakan.");
   });
 });

@@ -120,5 +120,6 @@
 - `scripts/init-sheets.ts` — Inisialisasi tab dan header Google Sheets
 - `scripts/seed-master-rekap.ts` — Seeding data awal tab `MASTER_REKAP` di Google Sheets
 - `scripts/export-master-xlsx.ts` — Export data master ke file Excel
+- `scripts/fix-start-work-logs.ts` — Backfill catatan log `START_WORK` lama agar menampilkan nama PIC pelaksana
 - `data/` — Penyimpanan database JSON lokal (`local-db.json`), file upload (`uploads/`), dan template Excel
 - `public/ruang-dto-header.webp` — Aset gambar header publik Ruang DTO

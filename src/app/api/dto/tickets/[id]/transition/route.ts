@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
 import { ConflictError } from "@/lib/repo/types";
-import { validateTransition } from "@/lib/workflow";
+import { buildStartWorkLogNote, validateTransition } from "@/lib/workflow";
 import { shouldNotifyPicAssignment } from "@/lib/notifications";
 
 const transitionSchema = z.object({
@@ -133,6 +133,22 @@ export async function POST(
       );
     }
 
+    let resolvedPicName = "";
+    if (
+      targetStatus === "IN_PROGRESS" ||
+      (parsed.data.action === "START_WORK" &&
+        shouldNotifyPicAssignment(detail.ticket.executor_nik, updated.executor_nik, session.nik))
+    ) {
+      if (updated.executor_nik === session.nik) {
+        resolvedPicName = session.name;
+      } else if (updated.executor_nik) {
+        const picUser = (await repo.listUsers()).find((u) => u.nik === updated.executor_nik);
+        resolvedPicName = picUser?.name || updated.executor_nik;
+      } else {
+        resolvedPicName = session.name;
+      }
+    }
+
     await repo.appendLog({
       ticket_id: id,
       actor_name: session.name,
@@ -143,7 +159,7 @@ export async function POST(
         targetStatus === "UAT_REVIEW"
           ? `Mengirim UAT ke-${nextCycle} (${criteria.length} poin checklist).`
           : targetStatus === "IN_PROGRESS"
-          ? `Mulai dikerjakan oleh ${session.name}${parsed.data.task_category ? ` (${parsed.data.task_category})` : ""}.`
+          ? buildStartWorkLogNote(resolvedPicName, parsed.data.task_category)
           : targetStatus === "ON_HOLD"
           ? `Ditunda: ${parsed.data.reason_note?.trim() || "-"}`
           : targetStatus === "REJECTED"
@@ -184,8 +200,7 @@ export async function POST(
         parsed.data.action === "START_WORK" &&
         shouldNotifyPicAssignment(detail.ticket.executor_nik, updated.executor_nik, session.nik)
       ) {
-        const picUser = (await repo.listUsers()).find((u) => u.nik === updated.executor_nik);
-        const picName = picUser?.name || updated.executor_nik;
+        const picName = resolvedPicName || updated.executor_nik;
         await repo.createNotification({
           type: "PIC_ASSIGNED",
           ticket_id: updated.ticket_id,

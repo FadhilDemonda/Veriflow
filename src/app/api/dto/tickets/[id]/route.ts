@@ -6,6 +6,7 @@ import { shouldNotifyPicAssignment } from "@/lib/notifications";
 import { ConflictError } from "@/lib/repo/types";
 import { getMasterUatCriteriaByFormType } from "@/lib/master-data";
 import { getWorkTypeForFormType, summarizeFormPayload } from "@/lib/form-templates";
+import { buildAutoStartWorkLogNote, buildUpdatePicLogNote } from "@/lib/workflow";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,16 @@ export async function PATCH(
       patch.executor_nik !== undefined &&
       patch.executor_nik !== existing.ticket.executor_nik;
 
+    let resolvedPicName = "";
+    if (autoStartWork || picChanged) {
+      if (updated.executor_nik === session.nik) {
+        resolvedPicName = session.name;
+      } else if (updated.executor_nik) {
+        const picUser = (await repo.listUsers()).find((u) => u.nik === updated.executor_nik);
+        resolvedPicName = picUser?.name || updated.executor_nik;
+      }
+    }
+
     await repo.appendLog({
       ticket_id: id,
       actor_name: session.name,
@@ -108,16 +119,15 @@ export async function PATCH(
       from_status: fromStatus,
       to_status: updated.status,
       note: autoStartWork
-        ? `PIC diisi (${updated.executor_nik}) dan status otomatis menjadi Dikerjakan.`
+        ? buildAutoStartWorkLogNote(resolvedPicName || updated.executor_nik)
         : picChanged
-        ? "Memperbarui PIC tiket."
+        ? buildUpdatePicLogNote(resolvedPicName)
         : "Memperbarui isi / detail request.",
     });
 
     if (shouldNotifyPicAssignment(existing.ticket.executor_nik, updated.executor_nik, session.nik)) {
       try {
-        const picUser = (await repo.listUsers()).find((u) => u.nik === updated.executor_nik);
-        const picName = picUser?.name || updated.executor_nik;
+        const picName = resolvedPicName || updated.executor_nik;
         await repo.createNotification({
           type: "PIC_ASSIGNED",
           ticket_id: updated.ticket_id,
