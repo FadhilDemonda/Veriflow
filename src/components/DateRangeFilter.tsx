@@ -7,15 +7,23 @@ interface DateRangeFilterProps {
   value: DateRange;
   onChange: (next: DateRange) => void;
   tone?: "default" | "hero";
+  compact?: boolean;
 }
 
-export function DateRangeFilter({ value, onChange, tone = "default" }: DateRangeFilterProps) {
+export function DateRangeFilter({
+  value,
+  onChange,
+  tone = "default",
+  compact = false,
+}: DateRangeFilterProps) {
   const isAll = !value.startDate && !value.endDate;
   const isHero = tone === "hero";
 
   return (
     <div
-      className={`flex flex-wrap items-center gap-2 rounded-xl px-3 py-1.5 border ${
+      className={`flex flex-wrap items-center rounded-xl border ${
+        compact ? "gap-1.5 px-2 py-1" : "gap-2 px-3 py-1.5"
+      } ${
         isHero
           ? "bg-white/10 border-white/15"
           : "bg-[var(--bg-surface)] border-[var(--border-subtle)]"
@@ -35,7 +43,9 @@ export function DateRangeFilter({ value, onChange, tone = "default" }: DateRange
           aria-label="Dari tanggal"
           value={value.startDate}
           onChange={(e) => onChange({ ...value, startDate: e.target.value })}
-          className={`rounded-lg border px-2 py-1 text-xs ${
+          className={`rounded-lg border text-xs ${
+            compact ? "px-1.5 py-0.5" : "px-2 py-1"
+          } ${
             isHero
               ? "bg-white/10 border-white/20 text-white [color-scheme:dark]"
               : "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-main)]"
@@ -53,7 +63,9 @@ export function DateRangeFilter({ value, onChange, tone = "default" }: DateRange
           aria-label="Sampai tanggal"
           value={value.endDate}
           onChange={(e) => onChange({ ...value, endDate: e.target.value })}
-          className={`rounded-lg border px-2 py-1 text-xs ${
+          className={`rounded-lg border text-xs ${
+            compact ? "px-1.5 py-0.5" : "px-2 py-1"
+          } ${
             isHero
               ? "bg-white/10 border-white/20 text-white [color-scheme:dark]"
               : "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-main)]"
@@ -63,7 +75,9 @@ export function DateRangeFilter({ value, onChange, tone = "default" }: DateRange
       <button
         type="button"
         onClick={() => onChange(getCurrentMonthRange())}
-        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
+        className={`rounded-lg border text-[11px] font-medium transition ${
+          compact ? "px-2 py-0.5" : "px-2.5 py-1"
+        } ${
           isHero
             ? "bg-white/10 border-white/20 text-white hover:bg-white/20"
             : "bg-[var(--bg-surface-2)] border-[var(--border-subtle)] text-[var(--text-main)] hover:border-[var(--accent)]"
@@ -74,7 +88,9 @@ export function DateRangeFilter({ value, onChange, tone = "default" }: DateRange
       <button
         type="button"
         onClick={() => onChange({ startDate: "", endDate: "" })}
-        className={`px-2.5 py-1 rounded-lg border text-[11px] transition ${
+        className={`rounded-lg border text-[11px] transition ${
+          compact ? "px-2 py-0.5" : "px-2.5 py-1"
+        } ${
           isHero
             ? isAll
               ? "bg-white text-[#0a1931] border-white font-semibold"

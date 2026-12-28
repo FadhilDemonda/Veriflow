@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getRepo } from "@/lib/repo";
+import {
+  filterRecapEntries,
+  isValidRecapSortKey,
+  parseColumnFiltersParam,
+  sortRecapEntries,
+  type RecapSortState,
+} from "@/lib/recap-table";
 import { formatRecapCsv } from "@/lib/workflow";
 
 export async function GET(req: Request) {
@@ -10,17 +17,33 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const month = url.searchParams.get("month") || "ALL";
   const pic = url.searchParams.get("pic") || "ALL";
+  const startDate = url.searchParams.get("startDate") || "";
+  const endDate = url.searchParams.get("endDate") || "";
+  const q = url.searchParams.get("q") || "";
+  const sortBy = url.searchParams.get("sortBy") || "";
+  const sortDir = url.searchParams.get("sortDir") || "";
+  const columnFilters = parseColumnFiltersParam(url.searchParams.get("colFilters"));
+
+  const sortState: RecapSortState | null =
+    isValidRecapSortKey(sortBy) && (sortDir === "asc" || sortDir === "desc")
+      ? { key: sortBy, dir: sortDir }
+      : null;
 
   const repo = getRepo();
   const [entries, users] = await Promise.all([repo.listRecapEntries(), repo.listUsers()]);
 
-  const filtered = entries.filter((e) => {
-    if (month !== "ALL" && e.period_month !== month) return false;
-    if (pic !== "ALL" && e.executor_nik !== pic) return false;
-    return true;
+  const userMap = new Map(users.map((u) => [u.nik, u]));
+  const filtered = filterRecapEntries(entries, {
+    monthFilter: month,
+    picFilter: pic,
+    dateRange: { startDate, endDate },
+    searchQuery: q,
+    columnFilters,
+    usersByNik: userMap,
   });
+  const sorted = sortRecapEntries(filtered, sortState, userMap);
 
-  const csv = "\uFEFF" + formatRecapCsv(filtered, users);
+  const csv = "\uFEFF" + formatRecapCsv(sorted, users);
   return new NextResponse(csv, {
     status: 200,
     headers: {

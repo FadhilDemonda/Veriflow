@@ -68,6 +68,8 @@
 - `src/components/RuangDtoLogo.tsx` — Komponen logo SVG Ruang DTO
 - `src/components/ModernSelect.tsx` — Dropdown select kustom dengan dukungan pencarian, clearable, & input kustom
 - `src/components/DateRangeFilter.tsx` — Filter rentang tanggal untuk daftar tiket, rekapan, & workload
+- `src/components/PeriodDateFilter.tsx` — Dropdown gabungan filter bulan & rentang tanggal untuk Rekapan DTO
+- `src/components/ColumnFilterPopover.tsx` — Popover filter per kolom tabel (Include/Exclude) berbasis portal
 - `src/components/MultiLinkInput.tsx` — Input dinamis multi-tautan URL
 - `src/components/TicketStubCard.tsx` — Kartu ringkasan tiket untuk daftar & Kanban
 - `src/components/VerifyTicketModal.tsx` — Modal verifikasi, penjadwalan, tunda, atau tolak tiket
@@ -88,6 +90,7 @@
 - `src/lib/response-time.ts` — Perhitungan waktu respons & SLA tiket
 - `src/lib/workload-chart.ts` — Agregasi data statistik & chart halaman Workload
 - `src/lib/recap-prompt.ts` — Helper pencocokan & prompt konfirmasi impor tiket ke rekapan
+- `src/lib/recap-table.ts` — Helper filter rentang tanggal, pencarian, & sorting kolom tabel Rekapan DTO
 - `src/lib/upload-validation.ts` — Validasi ukuran, tipe, & serialisasi metadata lampiran
 - `src/lib/excel-units.ts` — Daftar/utilitas unit kerja dari template Excel
 - `src/lib/drive-client.ts` — Klien upload file ke Google Drive
@@ -109,6 +112,7 @@
 - `src/lib/__tests__/master-data.test.ts` — Pengujian baca/tulis master rekapan
 - `src/lib/__tests__/notifications.test.ts` — Pengujian logika notifikasi
 - `src/lib/__tests__/recap-prompt.test.ts` — Pengujian logika impor tiket ke rekapan
+- `src/lib/__tests__/recap-table.test.ts` — Pengujian filter tanggal & sorting tabel Rekapan DTO
 - `src/lib/__tests__/response-time.test.ts` — Pengujian perhitungan waktu respons
 - `src/lib/__tests__/upload-validation.test.ts` — Pengujian validasi & parsing lampiran
 - `src/lib/__tests__/workload-chart.test.ts` — Pengujian agregasi data grafik workload

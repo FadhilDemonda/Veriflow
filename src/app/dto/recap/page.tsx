@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   Copy,
   Download,
@@ -16,14 +19,30 @@ import {
   X,
 } from "lucide-react";
 import { DtoShell } from "@/components/DtoShell";
+import { ColumnFilterPopover } from "@/components/ColumnFilterPopover";
+import { PeriodDateFilter } from "@/components/PeriodDateFilter";
 import { ModernSelect } from "@/components/ModernSelect";
 import { RecapFormModal, type RecapFormState } from "@/components/RecapFormModal";
 import { MasterRecapModal } from "@/components/MasterRecapModal";
 import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { useDtoWorkspace } from "@/lib/use-dto-workspace";
+import { type DateRange } from "@/lib/date-filter";
 import { broadcastRecapUpdated } from "@/lib/recap-prompt";
 import {
-  RECAP_HEADERS,
+  EMPTY_CELL_LABEL,
+  RECAP_COLUMN_DEFS,
+  filterRecapEntries,
+  getRecapColumnOptions,
+  serializeColumnFilters,
+  sortRecapEntries,
+  toggleRecapSort,
+  type ColumnFilterRule,
+  type RecapColumnFilters,
+  type RecapColumnOption,
+  type RecapSortKey,
+  type RecapSortState,
+} from "@/lib/recap-table";
+import {
   formatRecapTsv,
   parseMultiUrls,
   safeExternalUrls,
@@ -89,7 +108,10 @@ export default function DtoRecapPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [monthFilter, setMonthFilter] = useState("ALL");
   const [picFilter, setPicFilter] = useState("ALL");
+  const [dateRange, setDateRange] = useState<DateRange>({ startDate: "", endDate: "" });
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortState, setSortState] = useState<RecapSortState | null>(null);
+  const [columnFilters, setColumnFilters] = useState<RecapColumnFilters>({});
   const [copiedTsv, setCopiedTsv] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -134,6 +156,31 @@ export default function DtoRecapPage() {
       .catch(() => {});
   }, [loadEntries]);
 
+  const userMap = useMemo(() => new Map(users.map((u) => [u.nik, u])), [users]);
+
+  const columnOptionsByKey = useMemo(() => {
+    const map: Partial<Record<RecapSortKey, RecapColumnOption[]>> = {};
+    for (const col of RECAP_COLUMN_DEFS) {
+      if (!col.sortKey) continue;
+      const baseEntries = filterRecapEntries(entries, {
+        monthFilter,
+        picFilter,
+        dateRange,
+        searchQuery,
+        columnFilters,
+        usersByNik: userMap,
+        omitColumnFilterKey: col.sortKey,
+      });
+      map[col.sortKey] = getRecapColumnOptions(
+        baseEntries,
+        col.sortKey,
+        userMap,
+        columnFilters[col.sortKey]?.values ?? []
+      );
+    }
+    return map;
+  }, [entries, monthFilter, picFilter, dateRange, searchQuery, columnFilters, userMap]);
+
   if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">
@@ -146,26 +193,30 @@ export default function DtoRecapPage() {
     new Set(entries.map((e) => e.period_month).filter((m) => m.trim().length > 0))
   );
 
-  const sq = searchQuery.trim().toLowerCase();
-  const filtered = entries.filter((e) => {
-    if (monthFilter !== "ALL" && e.period_month !== monthFilter) return false;
-    if (picFilter !== "ALL" && e.executor_nik !== picFilter) return false;
-    if (!sq) return true;
-    return (
-      e.title.toLowerCase().includes(sq) ||
-      e.unit.toLowerCase().includes(sq) ||
-      e.work_type.toLowerCase().includes(sq) ||
-      e.description.toLowerCase().includes(sq) ||
-      (e.source_ticket_id ?? "").toLowerCase().includes(sq) ||
-      e.platform.toLowerCase().includes(sq) ||
-      e.pillar.toLowerCase().includes(sq)
-    );
-  });
+  function setColumnFilter(key: RecapSortKey, next: ColumnFilterRule | null) {
+    setColumnFilters((prev) => {
+      const updated = { ...prev };
+      if (!next || next.values.length === 0) {
+        delete updated[key];
+      } else {
+        updated[key] = next;
+      }
+      return updated;
+    });
+  }
 
-  const userMap = new Map(users.map((u) => [u.nik, u]));
+  const filtered = filterRecapEntries(entries, {
+    monthFilter,
+    picFilter,
+    dateRange,
+    searchQuery,
+    columnFilters,
+    usersByNik: userMap,
+  });
+  const displayedEntries = sortRecapEntries(filtered, sortState, userMap);
 
   async function handleCopyTsv() {
-    const tsv = formatRecapTsv(filtered, users);
+    const tsv = formatRecapTsv(displayedEntries, users);
     const ok = await copyToClipboard(tsv);
     if (ok) {
       setCopiedTsv(true);
@@ -305,9 +356,22 @@ export default function DtoRecapPage() {
     }
   }
 
-  const csvUrl = `/api/dto/recap/csv?month=${encodeURIComponent(
-    monthFilter
-  )}&pic=${encodeURIComponent(picFilter)}`;
+  const csvParams = new URLSearchParams({
+    month: monthFilter,
+    pic: picFilter,
+  });
+  if (dateRange.startDate) csvParams.set("startDate", dateRange.startDate);
+  if (dateRange.endDate) csvParams.set("endDate", dateRange.endDate);
+  if (searchQuery.trim()) csvParams.set("q", searchQuery.trim());
+  if (sortState) {
+    csvParams.set("sortBy", sortState.key);
+    csvParams.set("sortDir", sortState.dir);
+  }
+  const serializedColFilters = serializeColumnFilters(columnFilters);
+  if (serializedColFilters) {
+    csvParams.set("colFilters", serializedColFilters);
+  }
+  const csvUrl = `/api/dto/recap/csv?${csvParams.toString()}`;
 
   const recappedTicketIds = new Set(
     entries.map((e) => (e.source_ticket_id ?? "").trim()).filter(Boolean)
@@ -403,17 +467,16 @@ export default function DtoRecapPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <ModernSelect
-              ariaLabel="Filter bulan"
-              value={monthFilter}
-              onChange={(val) => setMonthFilter(val)}
-              options={[
-                { value: "ALL", label: "Semua Bulan" },
-                ...months.map((m) => ({ value: m, label: m })),
-              ]}
-              className="min-w-[150px]"
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodDateFilter
+              months={months}
+              monthFilter={monthFilter}
+              dateRange={dateRange}
+              onChange={({ monthFilter: nextMonth, dateRange: nextRange }) => {
+                setMonthFilter(nextMonth);
+                setDateRange(nextRange);
+              }}
             />
 
             <ModernSelect
@@ -424,27 +487,25 @@ export default function DtoRecapPage() {
                 { value: "ALL", label: "Semua PIC" },
                 ...users.map((u) => ({ value: u.nik, label: u.name })),
               ]}
-              className="min-w-[140px]"
+              className="min-w-[130px]"
             />
-          </div>
 
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              aria-label="Cari rekapan"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari judul, unit, jenis, atau kode tiket..."
-              className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] pl-8 pr-3 py-2 text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)]"
-            />
-          </div>
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-[var(--text-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Cari rekapan"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari judul, unit, jenis, atau kode tiket..."
+                className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] pl-8 pr-3 py-2 text-xs text-[var(--text-main)] placeholder:text-[var(--text-subtle)]"
+              />
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleCopyTsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] whitespace-nowrap shrink-0"
             >
               {copiedTsv ? (
                 <Check className="w-3.5 h-3.5 text-[var(--text-success)]" />
@@ -456,12 +517,56 @@ export default function DtoRecapPage() {
 
             <a
               href={csvUrl}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-main)] hover:border-[var(--accent)] whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Export CSV
             </a>
           </div>
+
+          {Object.keys(columnFilters).length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1">
+                Filter kolom aktif:
+              </span>
+              {RECAP_COLUMN_DEFS.map((col) => {
+                if (!col.sortKey) return null;
+                const rule = columnFilters[col.sortKey];
+                if (!rule || rule.values.length === 0) return null;
+                const preview =
+                  rule.values.length === 1
+                    ? rule.values[0] === ""
+                      ? EMPTY_CELL_LABEL
+                      : rule.values[0]
+                    : `${rule.values.length} nilai`;
+                return (
+                  <span
+                    key={col.sortKey}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium bg-[var(--bg-surface-2)] border-[var(--accent)]/40 text-[var(--text-main)]"
+                  >
+                    <span>
+                      <strong>{col.label}:</strong> {preview}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Hapus filter ${col.label}`}
+                      onClick={() => setColumnFilter(col.sortKey!, null)}
+                      className="p-0.5 rounded hover:bg-black/10"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({})}
+                className="px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:underline"
+              >
+                Reset semua filter kolom
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden">
@@ -470,11 +575,55 @@ export default function DtoRecapPage() {
               <thead style={{ background: "var(--hero-bg)" }}>
                 <tr className="border-b border-[var(--sb-border)] text-white">
                   <th className="px-3 py-3 font-semibold whitespace-nowrap">Aksi / Sumber</th>
-                  {RECAP_HEADERS.map((h) => (
-                    <th key={h} className="px-3 py-3 font-semibold whitespace-nowrap">
-                      {h}
-                    </th>
-                  ))}
+                  {RECAP_COLUMN_DEFS.map((col) => {
+                    if (!col.sortKey) {
+                      return (
+                        <th key={col.label} className="px-3 py-3 font-semibold whitespace-nowrap">
+                          {col.label}
+                        </th>
+                      );
+                    }
+                    const isActive = sortState?.key === col.sortKey;
+                    const ariaSort = isActive
+                      ? sortState.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : "none";
+                    return (
+                      <th
+                        key={col.label}
+                        aria-sort={ariaSort}
+                        className="px-3 py-3 font-semibold whitespace-nowrap"
+                      >
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSortState((prev) => toggleRecapSort(prev, col.sortKey!))
+                            }
+                            className="inline-flex items-center gap-1 font-semibold text-white hover:text-[#b3cfe5] transition-colors cursor-pointer select-none"
+                          >
+                            <span>{col.label}</span>
+                            {isActive ? (
+                              sortState.dir === "asc" ? (
+                                <ArrowUp className="w-3.5 h-3.5 text-[#7cc4fa] shrink-0" />
+                              ) : (
+                                <ArrowDown className="w-3.5 h-3.5 text-[#7cc4fa] shrink-0" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 opacity-50 shrink-0" />
+                            )}
+                          </button>
+                          <ColumnFilterPopover
+                            label={col.label}
+                            options={columnOptionsByKey[col.sortKey] ?? []}
+                            rule={columnFilters[col.sortKey]}
+                            onApply={(next) => setColumnFilter(col.sortKey!, next)}
+                          />
+                        </div>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -484,15 +633,16 @@ export default function DtoRecapPage() {
                       Memuat data rekapan...
                     </td>
                   </tr>
-                ) : filtered.length === 0 ? (
+                ) : displayedEntries.length === 0 ? (
                   <tr>
                     <td colSpan={14} className="px-4 py-8 text-center text-[var(--text-muted)]">
-                      Belum ada data rekapan. Klik &quot;Import dari Tiket&quot; atau &quot;Tambah
-                      Rekapan&quot;.
+                      {entries.length > 0
+                        ? "Tidak ada data rekapan yang cocok dengan filter saat ini."
+                        : 'Belum ada data rekapan. Klik "Import dari Tiket" atau "Tambah Rekapan".'}
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((entry) => {
+                  displayedEntries.map((entry) => {
                     const picName = entry.executor_nik
                       ? userMap.get(entry.executor_nik)?.name ?? entry.executor_nik
                       : "-";
